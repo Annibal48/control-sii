@@ -1,5 +1,7 @@
 # Control SII
 
+[![Tests](https://github.com/Annibal48/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/Annibal48/control-sii/actions/workflows/tests.yml)
+
 **Descarga automáticamente de Hacienda los libros del SII de tus sociedades**, para que tengas siempre a mano lo que la AEAT tiene registrado de cada una:
 
 - las facturas **emitidas** y **recibidas** que habéis enviado al SII;
@@ -119,6 +121,7 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Actualizaciones**: al abrir el menú se consulta `releases/latest` de la API de GitHub (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva.
+- **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
 - Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 Licencia MIT.

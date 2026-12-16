@@ -1,0 +1,113 @@
+"""Instalador, actualizaciones, tarea programada, certificados e informe."""
+import os
+import shutil
+import subprocess
+import sys
+import xml.dom.minidom
+from datetime import date
+
+import openpyxl
+import pytest
+
+from conftest import RAIZ, cif
+from controlsii import __version__
+from controlsii import actualizar as A
+from controlsii import certificados as CERT
+from controlsii import descarga as D
+from controlsii import informe as INF
+from controlsii import programar as P
+
+INSTALADOR = os.path.join(RAIZ, 'instalar.ps1')
+
+
+# ---------------------------------------------------------------- instalador
+def test_instalador_sin_bom_y_ascii():
+    """«irm | iex» muestra un error si el fichero empieza por BOM, y PowerShell 5.1 lee mal lo que no es ASCII."""
+    datos = open(INSTALADOR, 'rb').read()
+    assert not datos.startswith(b'\xef\xbb\xbf')
+    datos.decode('ascii')
+
+
+@pytest.mark.skipif(not shutil.which('powershell'), reason='solo en Windows')
+def test_instalador_se_puede_analizar():
+    cmd = ("$e=$null; [System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$null,[ref]$e) | Out-Null;"
+           " $e.Count" % INSTALADOR.replace("'", "''"))
+    r = subprocess.run(['powershell', '-NoProfile', '-Command', cmd], capture_output=True, text=True, timeout=120)
+    assert r.stdout.strip() == '0', r.stdout + r.stderr
+
+
+def test_versiones_coinciden():
+    texto = open(os.path.join(RAIZ, 'pyproject.toml'), encoding='utf-8').read()
+    assert 'version = "%s"' % __version__ in texto
+
+
+# ---------------------------------------------------------------- actualizaciones
+def test_comparar_versiones():
+    assert A._tupla('v0.10.0') > A._tupla('0.9.9') > A._tupla('0.2.3')
+    assert A._tupla('0.2.3') == A._tupla('v0.2.3')
+
+
+def test_sin_actualizar_no_consulta_github(monkeypatch):
+    monkeypatch.setenv('CONTROLSII_SIN_ACTUALIZAR', '1')
+    monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, **k: pytest.fail('no debería conectarse'))
+    assert A.ultima() is None and A.hay_nueva() is None
+
+
+def test_hay_nueva(monkeypatch):
+    monkeypatch.setattr(A, 'ultima', lambda timeout=2.0: ('99.0.0', '- algo'))
+    assert A.hay_nueva()[0] == '99.0.0'
+    monkeypatch.setattr(A, 'ultima', lambda timeout=2.0: (__version__, ''))
+    assert A.hay_nueva() is None
+
+
+# ---------------------------------------------------------------- tarea programada
+@pytest.mark.parametrize('prog, esperado', [
+    ({'frecuencia': 'diaria', 'hora': '08:00'}, 'ScheduleByDay'),
+    ({'frecuencia': 'semanal', 'hora': '07:30', 'dia': 0}, 'Monday'),
+    ({'frecuencia': 'mensual', 'hora': '09:15', 'dia': 16}, '<Day>16</Day>'),
+])
+def test_xml_de_la_tarea(prog, esperado):
+    x = P._xml(prog, r'C:\Ruta con espacios & cosas\control-sii.exe', 'descargar --programada')
+    xml.dom.minidom.parseString(x.replace('encoding="UTF-16"', 'encoding="UTF-8"'))  # XML bien formado
+    assert esperado in x and '&amp; cosas' in x and 'T%s:00' % prog['hora'] in x
+
+
+# ---------------------------------------------------------------- certificados
+def test_interpretar_certificado_de_representante():
+    n = cif('B', '1111111')
+    s = 'CN=12345678Z NOMBRE APELLIDO (R: %s), OID.2.5.4.97=VATES-%s, O="ENERGIAS DEL NORTE, S.L.", C=ES' % (n, n)
+    assert CERT.interpretar(s) == (n, 'ENERGIAS DEL NORTE, S.L.', '12345678Z NOMBRE APELLIDO')
+
+
+def test_buscar_certificado_vigente_mas_largo():
+    n = cif('B', '1111111')
+    certs = [{'nif': n, 'vigente': True, 'hasta': date(2027, 1, 1), 'subject': ''},
+             {'nif': n, 'vigente': True, 'hasta': date(2028, 1, 1), 'subject': ''},
+             {'nif': n, 'vigente': False, 'hasta': date(2029, 1, 1), 'subject': ''}]
+    assert CERT.buscar(certs, n)['hasta'] == date(2028, 1, 1)
+    assert CERT.buscar(certs, cif('B', '2222222')) is None
+
+
+# ---------------------------------------------------------------- revisión de meses
+def test_revision_profunda_una_vez_al_mes():
+    cfg = {'revisar_meses': 1, 'revision_profunda_meses': 12}
+    assert D.meses_a_revisar(cfg, date(2027, 1, 5)) == (12, True)
+    D._guardar_estado({'revision_profunda': '2027-01'})
+    assert D.meses_a_revisar(cfg, date(2027, 1, 20)) == (1, False)
+    assert D.meses_a_revisar(cfg, date(2027, 2, 2)) == (12, True)
+
+
+# ---------------------------------------------------------------- informe
+def test_informe_excel(tmp_path):
+    n = cif('B', '1111111')
+    soc = [{'nif': n, 'nombre': 'ENERGIAS DEL NORTE, S.L.'}]
+    fila = dict(nif_tit=n, libro='E', numero='N1', fecha=date(2026, 11, 3), f_contab=None, nif='X', nombre='C',
+                base=100.0, cuota=21.0, total=121.0, origen='l.xlsx (fila 2)', resultado='FUERA DE PLAZO', detalle='',
+                periodo_sii='', fexp_sii=None, base_sii=None, cuota_sii=None, total_sii=None, estado_sii='', dias=9)
+    ruta = tmp_path / 'informe.xlsx'
+    INF.escribir(str(ruta), [fila], [], [], soc, [], {(n, 'E'): ['2026/11']}, date(2026, 12, 16))
+    wb = openpyxl.load_workbook(ruta)
+    assert wb.sheetnames[:3] == ['Resumen', 'Sin enviar', 'Importe distinto']
+    assert wb['Sin enviar']['C4'].value == 'N1'
+    d = INF.resumen_json(str(tmp_path / 'r.json'), [fila], [], [], soc, [], date(2026, 12, 16), str(ruta))
+    assert d['totales']['fuera_de_plazo'] == 1

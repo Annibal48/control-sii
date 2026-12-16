@@ -5,3 +5,4 @@ dist/
 config.json
 *.pfx
 *.p12
+.pytest_cache/
