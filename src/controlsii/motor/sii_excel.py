@@ -75,6 +75,18 @@ def _literal(celdas):
             c.data_type = 's'
 
 
+def _anadir(ws, fila, hasta=None):
+    """ws.append(fila), con el texto que empieza por «=» de las primeras `hasta` columnas (todas si es None) guardado
+    como texto (ver _literal); las columnas siguientes pueden ser fórmulas de verdad. Se mira la lista y no la hoja:
+    ws.max_row y ws[n] recorren todas las celdas, y hacerlo en cada fila convierte guardar un libro grande en minutos."""
+    fila = list(fila)
+    ws.append(fila)
+    r = getattr(ws, '_current_row', None) or ws.max_row  # la fila que acaba de escribir append
+    for j, v in enumerate(fila if hasta is None else fila[:hasta], 1):
+        if isinstance(v, str) and v.startswith('='):
+            ws.cell(row=r, column=j).data_type = 's'
+
+
 def _valor(cabname, s):
     s = (s or '').strip()
     if s == '':
@@ -109,8 +121,7 @@ def _hoja_datos(wb, nombre, cab, filas, color, ej_int=False, columnas=None, extr
                 v = str(r[i]).strip()
             vals.append(v)
         vals += [e[1](n, H) for e in ex]
-        ws.append(vals)
-        _literal(ws[ws.max_row][:len(idx)])  # las columnas extra sí son fórmulas
+        _anadir(ws, vals, len(idx))  # las columnas extra sí son fórmulas
     # formatos
     for j, name in enumerate(H.cab, 1):
         fmt = None
@@ -218,9 +229,8 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
     wsC.append(cabC)
     for c in control:
         fd = fecha(c[7])
-        wsC.append([c[0], c[1], c[2], int(c[3]), c[4].zfill(2), c[5], int(c[6]) if c[6].strip() else None,
-                    fd if fd else (c[7] or None), c[8] or None])
-        _literal(wsC[wsC.max_row])
+        _anadir(wsC, [c[0], c[1], c[2], int(c[3]), c[4].zfill(2), c[5], int(c[6]) if c[6].strip() else None,
+                      fd if fd else (c[7] or None), c[8] or None])
     for row in wsC.iter_rows(min_row=5, min_col=8, max_col=8):
         row[0].number_format = FECHA
     _hdr(wsC, 4, MORADO)
@@ -553,8 +563,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
     wsI.append(['Categoría', 'Libro', 'NIF / ID', 'Nombre (AEAT)', 'Nº factura', 'Ejercicio', 'Periodo', 'F. expedición',
                 'F. registro contable', 'F. presentación', 'Base total', 'Cuota', 'Detalle'])
     for x in inc:
-        wsI.append(x)
-        _literal(wsI[wsI.max_row])
+        _anadir(wsI, x)
     _hdr(wsI, 4, NARANJA)
     for row in wsI.iter_rows(min_row=5):
         row[7].number_format = FECHA
@@ -765,17 +774,16 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
     E = lambda col: 'Emitidas!$%s$2:$%s$%d' % (col, col, nE)
     for s in sociedades:
         for y in years:
-            ws.append([s[0], s[1], y,
-                       '=COUNTIFS(%s,$A%d,%s,$C%d)' % (R('C'), rr, R('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('W'), R('C'), rr, R('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('X'), R('C'), rr, R('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('Y'), R('C'), rr, R('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('AB'), R('C'), rr, R('D'), rr),
-                       '=COUNTIFS(%s,$A%d,%s,$C%d)' % (E('C'), rr, E('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('U'), E('C'), rr, E('D'), rr),
-                       '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('AA'), E('C'), rr, E('D'), rr),
-                       '=K%d+G%d-H%d' % (rr, rr, rr)])
-            _literal(ws[ws.max_row][:2])
+            _anadir(ws, [s[0], s[1], y,
+                         '=COUNTIFS(%s,$A%d,%s,$C%d)' % (R('C'), rr, R('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('W'), R('C'), rr, R('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('X'), R('C'), rr, R('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('Y'), R('C'), rr, R('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('AB'), R('C'), rr, R('D'), rr),
+                         '=COUNTIFS(%s,$A%d,%s,$C%d)' % (E('C'), rr, E('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('U'), E('C'), rr, E('D'), rr),
+                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('AA'), E('C'), rr, E('D'), rr),
+                         '=K%d+G%d-H%d' % (rr, rr, rr)], 2)
             rr += 1
     ws.append(['TOTAL', None, None] + ['=SUM(%s5:%s%d)' % (L(j), L(j), rr - 1) for j in range(4, 13)])
     for c in ws[rr]:
@@ -795,8 +803,8 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
     ws = wb.create_sheet('Sociedades')
     ws.append(cab_soc + ['Nº recibidas', 'Nº emitidas'])
     for i, s in enumerate(sociedades, 2):
-        ws.append(list(s) + ['=COUNTIFS(Recibidas!$C$2:$C$%d,A%d)' % (nR, i), '=COUNTIFS(Emitidas!$C$2:$C$%d,A%d)' % (nE, i)])
-        _literal(ws[ws.max_row][:len(s)])
+        _anadir(ws, list(s) + ['=COUNTIFS(Recibidas!$C$2:$C$%d,A%d)' % (nR, i), '=COUNTIFS(Emitidas!$C$2:$C$%d,A%d)' % (nE, i)],
+                len(s))
     _tabla(ws, 'tSociedades', len(cab_soc), len(sociedades) + 1, '7030A0')
     _anchos(ws, {'A': 10, 'B': 32, 'C': 10, 'D': 19, 'E': 15, 'F': 20, 'G': 19, 'H': 15, 'I': 20, 'J': 13, 'K': 13})
 
@@ -835,8 +843,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
                     row.append(datetime.strptime(v, '%Y-%m-%d %H:%M:%S') if len(v) > 10 else datetime.strptime(v, '%Y-%m-%d'))
                 else:
                     row.append(v)
-            ws.append(row)
-            _literal(ws[ws.max_row])
+            _anadir(ws, row)
         for j, t in enumerate(tipos, 1):
             fmt = {'d': FECHA, 'dt': FECHAH}.get(t)
             if t == 'f' and cab[j - 1] not in ('Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP'):
@@ -850,8 +857,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
     ws = wb.create_sheet('Control descargas')
     ws.append(cab_ctl)
     for c in control:
-        ws.append(c)
-        _literal(ws[ws.max_row])
+        _anadir(ws, c)
     _tabla(ws, 'tControl', len(cab_ctl), len(control) + 1, GRIS)
     _anchos(ws, {'A': 18, 'B': 11, 'C': 32, 'D': 11, 'E': 10, 'F': 12, 'G': 14, 'H': 16, 'I': 50})
     return wb

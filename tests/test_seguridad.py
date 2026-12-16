@@ -55,6 +55,41 @@ def test_texto_del_libro_no_es_formula_en_el_informe(tmp_path):
     assert 'SUBTOTAL' in xml  # el total sí es una fórmula
 
 
+def test_libro_grande_sin_recorrer_la_hoja_en_cada_fila(monkeypatch):
+    """Guardar un libro de muchas filas no puede recorrer la hoja entera en cada fila (ws.max_row, ws[n]): con miles
+    de facturas, eso convertía el guardado de una sociedad en minutos."""
+    from openpyxl.worksheet.worksheet import Worksheet
+    cuenta = {'n': 0}
+    for nombre in ('max_row', 'max_column'):
+        def contar(self, _original=getattr(Worksheet, nombre)):
+            cuenta['n'] += 1
+            return _original.fget(self)
+        monkeypatch.setattr(Worksheet, nombre, property(contar))
+    filas = [['PROVEEDOR %d, S.L.' % i, 'F-%d' % i, '%d,00' % i] for i in range(2000)]
+    filas[7][1] = FORMULA
+    wb = Workbook()
+    sii_excel._hoja_datos(wb, 'Datos', ['Nombre o Razón Social', 'Nº Serie + Nº Factura', 'Base Imponible'], filas,
+                          'FFFFFF', extra=[('Doble', lambda n, H: '=C%d*2' % n, None)])
+    assert cuenta['n'] < 100, cuenta
+    ws = wb['Datos']
+    assert ws.cell(row=9, column=2).data_type == 's'  # el nº de factura raro, como texto
+    assert ws.cell(row=9, column=4).data_type == 'f'  # la columna calculada, fórmula
+
+
+def test_anadir_protege_solo_las_columnas_de_datos():
+    wb = Workbook()
+    ws = wb.active
+    sii_excel._anadir(ws, ['=raro', 'normal', '=SUM(1,2)'], 2)
+    sii_excel._anadir(ws, ('=otro', 5))
+    assert [c.data_type for c in ws[1]] == ['s', 's', 'f']
+    assert ws.cell(row=2, column=1).data_type == 's' and ws.cell(row=2, column=2).data_type == 'n'
+
+
+def test_ninguna_hoja_se_recorre_en_cada_fila():
+    for f in glob.glob(os.path.join(RAIZ, 'src', 'controlsii', '**', '*.py'), recursive=True):
+        assert not re.search(r'\[\s*\w+\.max_row\s*\]', open(f, encoding='utf-8').read()), f
+
+
 # ------------------------------------------------------------------ NIF y carpeta de cada sociedad
 @pytest.mark.parametrize('nif, carpeta, valida', [
     ('B00000001', '01. EMPRESA UNO', True),
@@ -144,6 +179,49 @@ def test_powershell_por_su_ruta_completa():
         assert os.path.isabs(sistema.POWERSHELL) and os.path.isfile(sistema.POWERSHELL)
     for f in glob.glob(os.path.join(RAIZ, 'src', 'controlsii', '*.py')):
         assert "['powershell'" not in open(f, encoding='utf-8').read(), f
+
+
+class _Motor:
+    """Lo que devuelve subprocess.Popen al lanzar el motor, con la salida que se le dé."""
+    pid = 4321
+
+    def __init__(self, leer):
+        self.stdout = type('Salida', (), {'readline': staticmethod(leer)})()
+        self.terminado = False
+
+    def poll(self):
+        return 0 if self.terminado else None
+
+    def wait(self):
+        return 0
+
+    def kill(self):
+        raise AssertionError('debería pararse con taskkill')
+
+
+def test_cancelar_para_el_motor(monkeypatch):
+    """Con Ctrl-C la descarga se corta de verdad: el motor corre sin consola y seguía descargando por detrás (la
+    siguiente descarga decía «ya hay otra en curso»). Se para con todo lo que haya lanzado."""
+    from controlsii import descarga as D
+    parado = []
+
+    def ctrl_c():
+        raise KeyboardInterrupt
+    monkeypatch.setattr(D.subprocess, 'Popen', lambda *a, **k: _Motor(ctrl_c))
+    monkeypatch.setattr(D.subprocess, 'run', lambda args, **k: parado.append(args))
+    with pytest.raises(KeyboardInterrupt):
+        D.lanzar(['motor'], {}, lambda e: None)
+    assert parado == [[sistema.TASKKILL, '/PID', '4321', '/T', '/F']]
+
+
+def test_descarga_normal_no_para_nada(monkeypatch):
+    from controlsii import descarga as D
+    lineas = iter([b'@@{"tipo": "fin"}\n', b'aviso de PowerShell\n', b''])
+    eventos, parado = [], []
+    monkeypatch.setattr(D.subprocess, 'Popen', lambda *a, **k: _Motor(lambda: next(lineas)))
+    monkeypatch.setattr(D.subprocess, 'run', lambda args, **k: parado.append(args))
+    assert D.lanzar(['motor'], {}, eventos.append) == (0, ['aviso de PowerShell'])
+    assert eventos == [{'tipo': 'fin'}] and parado == []
 
 
 def test_hora_de_la_tarea_validada():

@@ -43,21 +43,21 @@ irm https://github.com/alvarovillasclaras/control-sii/releases/latest/download/i
 Haz doble clic en **Control SII**, en el escritorio:
 
 ```
- Control SII                  │ Control SII ──────────────────────────────
- versión 0.2.9 · solo consulta│   Libros del SII de tus sociedades
-                              │
- Trabajo                      │   Carpeta              C:\Users\…\Control SII
-   Inicio                     │   Sociedades           4 · desde 07/2017
-   Descargar de Hacienda      │   Descarga automática  solo cuando la lances tú
+ Control SII                   │ Control SII ──────────────────────────────
+ versión 0.2.10 · solo consulta│   Libros del SII de tus sociedades
+                               │
+ Trabajo                       │   Carpeta              C:\Users\…\Control SII
+   Inicio                      │   Sociedades           4 · desde 07/2017
+   Descargar de Hacienda       │   Descarga automática  solo cuando la lances tú
    Comparar con mi contabilidad│   Última descarga      16/12/2026 · 4 correctas
- Consultar                    │
-   Sociedades y certificados  │
-   Abrir la carpeta           │
- Ajustes                      │
-   Descarga automática        │
-   Volver a configurar        │
-   Ayuda                      │
-   Salir                      │
+ Consultar                     │
+   Sociedades y certificados   │
+   Abrir la carpeta            │
+ Ajustes                       │
+   Descarga automática         │
+   Volver a configurar         │
+   Ayuda                       │
+   Salir                       │
  q Salir  F1 Ayuda  F5 Refrescar
 ```
 

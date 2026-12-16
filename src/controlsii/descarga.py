@@ -7,7 +7,7 @@ from datetime import date
 
 from controlsii import config as C
 from controlsii import ui
-from controlsii.sistema import POWERSHELL
+from controlsii.sistema import POWERSHELL, TASKKILL
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 
@@ -108,21 +108,40 @@ def texto_espera(e):
             f'Vuelvo a mirar cada {e.get("minutos")} min, hasta las {e.get("hasta")}')
 
 
+def _parar(p):
+    """Para el motor y lo que haya lanzado (los Python de cada sociedad). Corre sin consola, así que Ctrl-C no le
+    llega: sin esto seguía descargando por detrás y la siguiente descarga decía «ya hay otra en curso». Cortarlo es
+    seguro: cada fichero se copia a su sitio de una vez (sii_actualizar.publicar) y el candado de un proceso que ya no
+    existe se ignora."""
+    if p.poll() is not None:
+        return
+    try:
+        subprocess.run([TASKKILL, '/PID', str(p.pid), '/T', '/F'], capture_output=True, timeout=30,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.SubprocessError):
+        p.kill()
+
+
 def lanzar(args, env, al_evento):
     """Ejecuta el motor y pasa cada evento '@@{json}' a al_evento. Devuelve (código, otras líneas): las que no
-    son eventos (errores de PowerShell), para enseñarlas al final."""
+    son eventos (errores de PowerShell), para enseñarlas al final. Si se corta (Ctrl-C, la pantalla que se cierra),
+    para también el motor."""
     otras = []
     p = subprocess.Popen(args + ['-Eventos'], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    for linea in iter(p.stdout.readline, b''):
-        t = linea.decode('utf-8', errors='replace').rstrip()
-        if t.startswith('@@'):
-            try:
-                al_evento(json.loads(t[2:]))
-            except ValueError:
-                pass
-        elif t.strip():
-            otras.append(t)
+    try:
+        for linea in iter(p.stdout.readline, b''):
+            t = linea.decode('utf-8', errors='replace').rstrip()
+            if t.startswith('@@'):
+                try:
+                    al_evento(json.loads(t[2:]))
+                except ValueError:
+                    pass
+            elif t.strip():
+                otras.append(t)
+    except BaseException:
+        _parar(p)
+        raise
     return p.wait(), otras
 
 

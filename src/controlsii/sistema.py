@@ -10,3 +10,6 @@ _SISTEMA = os.environ.get('SystemRoot') or os.environ.get('windir') or r'C:\Wind
 POWERSHELL = os.path.join(_SISTEMA, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 if not os.path.isfile(POWERSHELL):  # fuera de Windows (pruebas): el nombre, como antes
     POWERSHELL = 'powershell'
+TASKKILL = os.path.join(_SISTEMA, 'System32', 'taskkill.exe')
+if not os.path.isfile(TASKKILL):
+    TASKKILL = 'taskkill'
