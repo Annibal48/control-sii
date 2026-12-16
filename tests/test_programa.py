@@ -29,9 +29,10 @@ def test_instalador_sin_bom_y_ascii():
 
 
 @pytest.mark.skipif(not shutil.which('powershell'), reason='solo en Windows')
-def test_instalador_se_puede_analizar():
+@pytest.mark.parametrize('script', [INSTALADOR, os.path.join(RAIZ, 'src', 'controlsii', 'motor', 'descargar.ps1')])
+def test_scripts_powershell_se_pueden_analizar(script):
     cmd = ("$e=$null; [System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$null,[ref]$e) | Out-Null;"
-           " $e.Count" % INSTALADOR.replace("'", "''"))
+           " $e.Count" % script.replace("'", "''"))
     r = subprocess.run(['powershell', '-NoProfile', '-Command', cmd], capture_output=True, text=True, timeout=120)
     assert r.stdout.strip() == '0', r.stdout + r.stderr
 

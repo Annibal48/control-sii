@@ -31,13 +31,15 @@ def resumen(res_descarga, cruce):
     else:
         socs = res_descarga.get('sociedades') or []
         sin_cert = [s.get('sociedad') or s.get('nif') for s in socs if s.get('estado') == 'SIN CERTIFICADO']
-        otras = [s.get('sociedad') or s.get('nif') for s in socs if s.get('estado') not in ('OK', 'SIN CERTIFICADO')]
+        fuera = [s for s in socs if s.get('estado') == 'NO ESTA EN EL SII']
+        otras = [s.get('sociedad') or s.get('nif') for s in socs
+                 if s.get('estado') not in ('OK', 'SIN CERTIFICADO', 'NO ESTA EN EL SII')]
         if sin_cert:
             malas.append('Sin certificado: ' + ', '.join(sin_cert[:3]) + (' y %d más' % (len(sin_cert) - 3) if len(sin_cert) > 3 else ''))
         if otras:
             malas.append(_plural(len(otras), 'sociedad con errores en la descarga', 'sociedades con errores en la descarga'))
         nuevas = sum(int(p.get('registros') or 0) for s in socs for p in (s.get('periodos') or []))
-        ok = len(socs) - len(sin_cert) - len(otras)
+        ok = len(socs) - len(sin_cert) - len(otras) - len(fuera)
         lineas.append('Descargadas %s de %s.' % (_plural(nuevas, 'factura', 'facturas'),
                                                   _plural(ok, 'sociedad', 'sociedades')))
     if cruce:

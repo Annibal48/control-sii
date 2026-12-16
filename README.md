@@ -49,10 +49,13 @@ Haz doble clic en **Control SII**, en el escritorio:
   4. Sociedades y certificados
   5. Cambiar la descarga automática
   6. Volver a configurar
-  7. Salir
+  7. Ayuda
+  8. Salir
 ```
 
-Al abrirse, mira si hay una versión nueva y te ofrece instalarla.
+Al abrirse, mira si hay una versión nueva y te ofrece instalarla, y te enseña cómo fue la última descarga. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador (también con `control-sii ayuda`).
+
+Mientras descarga ves una barra con la sociedad en curso (qué mes está pidiendo) y otra con el total, y una línea por cada sociedad terminada. El detalle técnico, mes a mes, queda en el fichero de log.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 
@@ -99,6 +102,8 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
 ```
 
 ## Preguntas frecuentes
+
+**Dice «no está en el SII».** La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
 
 **Dice «sin certificado».** El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas un gestor de certificados, ábrelo antes de la hora de la descarga.
 

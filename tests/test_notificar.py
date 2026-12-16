@@ -45,3 +45,9 @@ def test_preferencia(monkeypatch):
     assert N.avisar({'aviso': 'incidencias'}, None, None) is True
     assert N.avisar({}, OK, {'totales': {'ok': 5}, 'excel': 'no-existe.xlsx'}) is True
     assert vistos[-1][2] is None  # el informe no existe: no se ofrece abrirlo
+
+
+def test_sociedad_fuera_del_sii_no_es_incidencia():
+    res = {'sociedades': OK['sociedades'] + [{'sociedad': 'EMPRESA C', 'estado': 'NO ESTA EN EL SII'}]}
+    t, lineas, inc = N.resumen(res, None)
+    assert not inc and lineas == ['Descargadas 15 facturas de 1 sociedad.']

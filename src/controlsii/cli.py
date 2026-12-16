@@ -132,8 +132,35 @@ def cmd_estado(a):
     e = P.estado()
     if e:
         ui.info(f'Próxima: {e["proxima"]}  ·  última: {e["ultima"]}')
-    ui.info(f'Configuración: {C.ruta_config()}')
+    _ultima_descarga(cfg)
+    ui.info(f'Configuración: {C.ruta_config()}  ·  ayuda: opción «Ayuda» o control-sii ayuda')
     return 0
+
+
+def _ultima_descarga(cfg):
+    """Una línea con el resultado de la última descarga (logs/ultimo_resultado.json)."""
+    import json
+    from controlsii import descarga
+    try:
+        with open(descarga.ruta_resultado(cfg), encoding='utf-8-sig') as f:
+            res = json.load(f)
+    except (OSError, ValueError):
+        ui.texto('Última descarga: [dim]ninguna todavía[/]')
+        return
+    socs = res.get('sociedades') or []
+    if res.get('error_general'):
+        txt = f'[red]no se hizo[/] ({res["error_general"][:80]})'
+    else:
+        ok = sum(1 for s in socs if s.get('estado') == 'OK')
+        malas = [s for s in socs if s.get('estado') not in ('OK', 'NO ESTA EN EL SII')]
+        fuera = sum(1 for s in socs if s.get('estado') == 'NO ESTA EN EL SII')
+        txt = f'[green]{ok} correctas[/]'
+        if malas:
+            txt += f', [yellow]{len(malas)} con problemas[/]'
+        if fuera:
+            txt += f', [dim]{fuera} fuera del SII[/]'
+    fecha = str(res.get('fecha') or '')
+    ui.texto(f'Última descarga: {fecha[8:10]}/{fecha[5:7]}/{fecha[:4]} {fecha[11:16]}  ·  {txt}')
 
 
 def cmd_abrir(a):
@@ -141,6 +168,11 @@ def cmd_abrir(a):
     if cfg and os.path.isdir(cfg['carpeta_datos']):
         os.startfile(cfg['carpeta_datos'])
     return 0
+
+
+def cmd_ayuda(a):
+    from controlsii import ayuda
+    return ayuda.mostrar()
 
 
 def cmd_desinstalar(a):
@@ -168,6 +200,7 @@ def menu():
         ('Sociedades y certificados', lambda: cmd_certificados(None)),
         ('Cambiar la descarga automática', lambda: cmd_programar(None)),
         ('Volver a configurar', lambda: cmd_configurar(argparse.Namespace(sin_descarga=True))),
+        ('Ayuda', lambda: cmd_ayuda(None)),
         ('Salir', None),
     ]
     while True:
@@ -177,7 +210,8 @@ def menu():
         if opciones[i][1] is None:
             return 0
         opciones[i][1]()
-        ui.pausa()
+        if opciones[i][0] != 'Ayuda':
+            ui.pausa()
 
 
 def main(argv=None):
@@ -203,6 +237,7 @@ def main(argv=None):
     sp.add_parser('programar', help='cambiar la descarga automática')
     sp.add_parser('estado', help='resumen de la configuración')
     sp.add_parser('abrir', help='abrir la carpeta de descargas')
+    sp.add_parser('ayuda', help='ayuda para usar el programa')
     sp.add_parser('desinstalar', help='quitar la descarga automática y explicar cómo desinstalar')
     a = ap.parse_args(argv)
     try:
@@ -210,7 +245,8 @@ def main(argv=None):
             return sys.exit(menu())
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
              'certificados': cmd_certificados,
-             'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar}[a.cmd]
+             'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
+             'ayuda': cmd_ayuda}[a.cmd]
         sys.exit(f(a) or 0)
     except (KeyboardInterrupt, EOFError):
         ui.texto()

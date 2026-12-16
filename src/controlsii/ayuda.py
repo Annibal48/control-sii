@@ -1,0 +1,130 @@
+"""Ayuda dentro del programa: temas cortos, en lenguaje llano, con las rutas reales de este ordenador."""
+import os
+import webbrowser
+
+from rich.panel import Panel
+
+from controlsii import config as C
+from controlsii import ui
+
+GUIA = 'https://github.com/Annibal48/control-sii#readme'
+
+
+def _rutas(cfg):
+    r = (cfg or {}).get('rutas') or {}
+    return {
+        'datos': (cfg or {}).get('carpeta_datos') or '(sin configurar)',
+        'descargas': r.get('descargas_aeat') or '(sin configurar)',
+        'libros': r.get('libros_contables') or '(sin configurar)',
+        'informes': r.get('informes') or '(sin configurar)',
+        'config': C.ruta_config(),
+        'festivos': os.path.join(os.path.dirname(C.ruta_config()), 'festivos_adicionales.txt'),
+    }
+
+
+def temas(cfg):
+    r = _rutas(cfg)
+    return [
+        ('Qué hace Control SII', f"""
+Descarga de la sede de la AEAT lo que Hacienda tiene registrado en el SII de cada una de tus sociedades
+(facturas emitidas, recibidas y las que tus proveedores han declarado a tu nombre) y lo deja en Excel.
+
+Si además dejas el libro de IVA de tu contabilidad, lo compara con el SII y te dice qué facturas no se
+han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
+
+[bold]Solo consulta[/]: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad."""),
+
+        ('El menú, opción por opción', """
+[bold]1. Descargar de Hacienda ahora[/]   descarga los meses pendientes de todas las sociedades.
+[bold]2. Comparar con mi contabilidad[/]  cruza el SII con los libros de IVA de la carpeta de libros.
+[bold]3. Abrir la carpeta[/]              abre la carpeta donde está todo.
+[bold]4. Sociedades y certificados[/]     qué certificado tiene cada sociedad y hasta cuándo vale.
+[bold]5. Descarga automática[/]           cada cuánto se descarga sola y si te avisa al terminar.
+[bold]6. Volver a configurar[/]           cambia carpetas o sociedades.
+[bold]7. Ayuda[/]                         esta pantalla.
+
+Escribe el número y pulsa Intro. Lo que aparece entre paréntesis es la respuesta por defecto."""),
+
+        ('La descarga, paso a paso', """
+Para cada sociedad, por orden:
+  1. Busca su certificado en Windows. Si no está: [red]✗ sin certificado[/].
+  2. Hace una consulta para ver si está dada de alta en el SII. Si no: [dim]– no está en el SII[/] y pasa a la siguiente.
+  3. Descarga las facturas que los proveedores han declarado a su nombre (últimos 12 meses).
+  4. Descarga los libros mes a mes. La primera vez empieza en julio de 2017 y tarda unos minutos por sociedad;
+     después solo pide los meses pendientes y el último mes cerrado.
+  5. Guarda los CSV y el Excel de la sociedad.
+
+Mientras descarga verás una barra por sociedad y otra con el total. Al terminar, una tabla con lo descargado.
+La primera descarga de cada mes repasa también los 12 últimos meses, por si hubo cambios tardíos."""),
+
+        ('Comparar con tu contabilidad', f"""
+Exporta de tu programa contable el libro de IVA (Excel o CSV) y déjalo en:
+  [bold]{r['libros']}[/]
+dentro de la carpeta de cada sociedad, o en la raíz si el fichero trae todas las sociedades.
+
+La primera vez que ve un formato te enseña qué columna ha encontrado para cada dato y te deja corregirla.
+Lo recuerda: la próxima vez no pregunta.
+
+Resultados: [green]correcta[/] · [yellow]pendiente en plazo[/] (menos de 4 días hábiles) · [red]fuera de plazo[/]
+· importe distinto · solo en el SII. El informe Excel queda en:
+  [bold]{r['informes']}[/]"""),
+
+        ('Dónde está cada cosa', f"""
+Descargas del SII      [bold]{r['descargas']}[/]
+Libros contables       [bold]{r['libros']}[/]
+Informes               [bold]{r['informes']}[/]
+Configuración          [dim]{r['config']}[/]
+Festivos adicionales   [dim]{r['festivos']}[/]
+
+En las descargas, cada sociedad tiene su carpeta con dos CSV (emitidas y recibidas) y un Excel con el
+análisis. En «00. CONSOLIDADO» están todas juntas.
+Los festivos nacionales se cuentan solos; en el fichero de festivos adicionales puedes poner los de tu
+comunidad o municipio (una fecha por línea, 2027-02-28)."""),
+
+        ('Descarga automática y avisos', """
+Se programa en Windows (Programador de tareas) a la hora que elijas. El ordenador tiene que estar encendido
+y con tu sesión iniciada; si estaba apagado, se hace al encenderlo.
+
+Al terminar, Windows te muestra un aviso con el resumen. Pulsándolo se abre el informe.
+Puedes elegir que avise siempre, solo si hay algo que revisar, o nunca (opción 5 del menú)."""),
+
+        ('Problemas frecuentes', """
+[bold]Sin certificado[/]: el certificado de esa sociedad no está en Windows o ha caducado. Si usas un gestor
+de certificados que los publica solo mientras está abierto, ábrelo antes de descargar.
+
+[bold]No está en el SII[/]: la AEAT dice que la sociedad no está dada de alta en el SII. No es un error; si
+no va a estarlo, quítala en «Volver a configurar».
+
+[bold]No se ha podido copiar (¿abierto?)[/]: tenías el Excel abierto. Ciérralo y vuelve a descargar.
+
+[bold]Una factura sale fuera de plazo y sí se envió[/]: revisa el nº de factura: se compara sin espacios ni
+signos, pero tiene que ser el mismo número.
+
+[bold]Actualizar[/]: al abrir el programa te avisa si hay versión nueva. También: control-sii actualizar."""),
+
+        ('Ver la guía completa en internet', None),
+    ]
+
+
+def mostrar(cfg=None):
+    cfg = cfg if cfg is not None else C.cargar()
+    lista = temas(cfg)
+    while True:
+        ui.titulo('Ayuda', 'Elige un tema. 0 para volver.')
+        for i, (t, _) in enumerate(lista, 1):
+            ui.texto(f'[bold]{i}[/]. {t}')
+        r = ui.preguntar('Tema (0 para volver)', '0')
+        if not r.isdigit() or not 0 <= int(r) <= len(lista):
+            ui.error(f'Escribe un número del 0 al {len(lista)}.')
+            continue
+        if int(r) == 0:
+            return 0
+        titulo, cuerpo = lista[int(r) - 1]
+        if cuerpo is None:
+            webbrowser.open(GUIA)
+            ui.ok(f'Abierta en el navegador: {GUIA}')
+        else:
+            ui.consola.print()
+            ui.consola.print(Panel(cuerpo.strip('\n'), title=f'[bold]{titulo}[/]', title_align='left',
+                                   border_style='blue', padding=(1, 2)))
+        ui.pausa()

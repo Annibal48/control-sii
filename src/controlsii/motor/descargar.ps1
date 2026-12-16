@@ -32,10 +32,16 @@ param(
   [int]$IntervaloCertificadosMin = 10,
   [switch]$Todo,
   [string]$Python = 'python',
-  [string]$Hoy
+  [string]$Hoy,
+  [switch]$Eventos
 )
 
 $ErrorActionPreference = 'Stop'
+# Con -Eventos (lo usa control-sii) la consola no recibe el registro detallado, que va solo al fichero de log,
+# sino una linea JSON por evento ('@@{...}') con la que el programa dibuja el progreso.
+# -Nif admite 'B1,B2' (asi llega desde control-sii, porque con -File no se pueden pasar varios valores sueltos)
+if ($Nif) { $Nif = @($Nif | ForEach-Object { $_ -split '[,;\s]+' } | Where-Object { $_ } | ForEach-Object { $_.ToUpper() }) }
+if ($Eventos) { [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false) }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.Web
 
@@ -62,9 +68,17 @@ New-Item -ItemType Directory -Force -Path $Work, $Out, $Logs | Out-Null
 $LogFile = Join-Path $Logs "sii_$Sello.log"
 $Inicio = Get-Date
 
+function Send-Evento([string]$tipo, $datos) {
+  if (-not $Eventos) { return }
+  $d = [ordered]@{ tipo = $tipo }
+  foreach ($k in $datos.Keys) { $d[$k] = $datos[$k] }
+  [Console]::Out.WriteLine('@@' + ($d | ConvertTo-Json -Compress -Depth 4))
+  [Console]::Out.Flush()
+}
+
 function Write-Log([string]$t) {
   $l = '{0}  {1}' -f (Get-Date -Format 'HH:mm:ss'), $t
-  Write-Host $l
+  if (-not $Eventos) { Write-Host $l }
   [IO.File]::AppendAllText($LogFile, $l + "`r`n", (New-Object Text.UTF8Encoding($true)))
 }
 
@@ -178,6 +192,28 @@ function Get-Informadas($cert, [string]$n, [string]$nombre, [string]$ej, [string
   return ("{0}/{1}: mas de 50 paginas, se corta" -f $ej, $per)
 }
 
+function Test-CensoSii($cert, [string]$n, [string]$nombre, [string]$dir) {
+  # Una sola consulta (facturas de proveedores del mes actual) para saber si la sociedad esta en el censo
+  # del SII. La AEAT contesta con el codigo 4133 si no lo esta. Devuelve $true, $false o $null (no se sabe).
+  $m = if ($Hoy) { [datetime]::ParseExact($Hoy, 'yyyy-MM-dd', $null) } else { Get-Date }
+  $e = Get-Informadas $cert $n $nombre $m.ToString('yyyy') $m.ToString('MM') $dir
+  Get-ChildItem -Path $dir -Filter 'P_*.xml' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  if (-not $e) { return $true }
+  if ($e -match '4133|Censo SII') { return $false }
+  return $null
+}
+
+function Test-ConHistorico([string]$n) {
+  # La sociedad ya tiene meses descargados con facturas (pudo estar en el SII y darse de baja despues).
+  $f = Join-Path $Base 'SII_control_descargas.csv'
+  if (-not (Test-Path -LiteralPath $f)) { return $false }
+  foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) {
+    $c = $l.Split(';')
+    if ($c.Count -ge 7 -and $c[1] -eq $n -and $c[5] -eq 'Descargado' -and $c[6] -match '^[1-9]') { return $true }
+  }
+  return $false
+}
+
 function Get-Libro($cert, [string]$n, [string]$libro, [string]$ej, [string]$per, [string]$destino) {
   # Una peticion GET con el certificado de la sociedad. Cada NIF usa su propio grupo de conexiones para
   # que nunca se reutilice una conexion abierta con el certificado de otra sociedad.
@@ -251,6 +287,7 @@ try {
   $socs = @(Read-Json $fper)
   if ($Nif) { $socs = @($socs | Where-Object { $Nif -contains $_.nif }) }
   Write-Log ("Sociedades: {0}. Periodos a pedir: {1}" -f $socs.Count, (($socs | ForEach-Object { @($_.periodos).Count } | Measure-Object -Sum).Sum))
+  Send-Evento 'inicio' @{ sociedades = $socs.Count; log = $LogFile }
 
   # Si los certificados los publica un gestor centralizado (solo mientras esta abierto), puede que aun no esten en Windows.
   # Si no hay ninguno, se espera a que se abra: reintento cada $IntervaloCertificadosMin minutos durante $EsperaCertificadosMin.
@@ -259,6 +296,7 @@ try {
     $con = @($socs | Where-Object { Get-Certificado $_.nif }).Count
     if ($con -gt 0 -or (Get-Date) -ge $limite) { break }
     Write-Log ("No hay ningun certificado de las sociedades en Windows (gestor de certificados cerrado?). Nuevo intento en {0} min, hasta las {1:HH:mm}" -f $IntervaloCertificadosMin, $limite)
+    Send-Evento 'espera' @{ minutos = $IntervaloCertificadosMin; hasta = $limite.ToString('HH:mm') }
     Start-Sleep -Seconds (60 * $IntervaloCertificadosMin)
   }
   if ($con -eq 0) {
@@ -268,7 +306,10 @@ try {
     Write-Log ("Certificados disponibles: {0} de {1} sociedades" -f $con, $socs.Count)
   }
 
+  $iSoc = 0
   foreach ($soc in $socs) {
+    $iSoc++
+    Send-Evento 'sociedad' @{ i = $iSoc; n = $socs.Count; nif = $soc.nif; nombre = $soc.sociedad; periodos = @($soc.periodos).Count }
     $item = [ordered]@{ nif = $soc.nif; carpeta = $soc.carpeta; sociedad = $soc.sociedad; estado = 'OK'; periodos = @(); errores = @(); no_copiados = @(); proveedores = $null }
     $pers = @($soc.periodos)
     $cert = Get-Certificado $soc.nif
@@ -276,20 +317,39 @@ try {
       $item.estado = 'SIN CERTIFICADO'
       $item.errores += "No hay certificado vigente con clave privada para $($soc.nif) en el almacen de Windows"
       Write-Log ("{0}: SIN CERTIFICADO vigente para {1}" -f $soc.carpeta, $soc.nif)
+      Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = 0; errores = 1 }
       $resumen.errores++; $resumen.sociedades += $item; continue
     }
     Write-Log ("{0} ({1}): {2} periodos. Certificado valido hasta {3:dd/MM/yyyy}" -f $soc.carpeta, $soc.nif, $pers.Count, $cert.NotAfter)
     $dsoc = Join-Path $Work ($soc.carpeta -replace '[^A-Za-z0-9]+', '_')
     New-Item -ItemType Directory -Force -Path $dsoc | Out-Null
 
+    # 1a. antes de nada, una consulta para saber si la sociedad esta en el censo del SII
+    Send-Evento 'fase' @{ nif = $soc.nif; fase = 'censo' }
+    $censo = Test-CensoSii $cert $soc.nif $soc.sociedad $dsoc
+    [void][Net.ServicePointManager]::FindServicePoint([uri]$SedeWs).CloseConnectionGroup("SII-$($soc.nif)")
+    if ($censo -eq $false) {
+      if (Test-ConHistorico $soc.nif) {
+        Write-Log ("{0}: la AEAT dice que no esta en el censo del SII (baja?). Tiene meses ya descargados: se revisan los pendientes" -f $soc.carpeta)
+        $item.errores += 'La AEAT dice que no está en el censo del SII (¿se ha dado de baja?)'
+        $MesesProvSoc = 0
+      } else {
+        $item.estado = 'NO ESTA EN EL SII'
+        Write-Log ("{0}: no esta en el censo del SII (codigo 4133). No se descarga." -f $soc.carpeta)
+        Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = 0; errores = 0 }
+        $resumen.sociedades += $item; continue
+      }
+    } else { $MesesProvSoc = $MesesProveedores }
+
     # 1b. facturas que los proveedores han declarado a nombre de la sociedad (ultimos $MesesProveedores meses)
-    if ($MesesProveedores -gt 0) {
+    if ($MesesProvSoc -gt 0) {
       $dprov = Join-Path $dsoc 'proveedores'
       New-Item -ItemType Directory -Force -Path $dprov | Out-Null
       $hoyP = if ($Hoy) { [datetime]::ParseExact($Hoy, 'yyyy-MM-dd', $null) } else { Get-Date }
       $errP = @()
-      for ($k = $MesesProveedores - 1; $k -ge 0; $k--) {
+      for ($k = $MesesProvSoc - 1; $k -ge 0; $k--) {
         $m = $hoyP.AddMonths(-$k)
+        Send-Evento 'paso' @{ nif = $soc.nif; fase = 'proveedores'; hecho = $MesesProvSoc - 1 - $k; total = $MesesProvSoc; periodo = $m.ToString('yyyy/MM') }
         $e = Get-Informadas $cert $soc.nif $soc.sociedad $m.ToString('yyyy') $m.ToString('MM') $dprov
         if ($e) { $errP += $e }
         Start-Sleep -Milliseconds 300
@@ -309,12 +369,16 @@ try {
 
     if ($pers.Count -eq 0) {
       Write-Log ("{0}: ningun periodo de los libros pendiente" -f $soc.carpeta)
+      Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = 0; errores = $item.errores.Count }
       $resumen.sociedades += $item; continue
     }
 
     # 2. descargas
     $resultados = @()
+    $hechos = 0
     foreach ($q in $pers) {
+      Send-Evento 'paso' @{ nif = $soc.nif; fase = 'libros'; hecho = $hechos; total = $pers.Count; periodo = ('{0}/{1}' -f $q.ej, $q.per); libro = $q.libro }
+      $hechos++
       $dest = Join-Path $dsoc ("{0}_{1}_{2}.zip" -f $q.libro, $q.ej, $q.per)
       $x = Get-Libro $cert $soc.nif $q.libro $q.ej $q.per $dest
       if (-not $x.ok) { Start-Sleep -Seconds 3; $x = Get-Libro $cert $soc.nif $q.libro $q.ej $q.per $dest }
@@ -325,6 +389,7 @@ try {
     $sp = [Net.ServicePointManager]::FindServicePoint([uri]$Sede)
     [void]$sp.CloseConnectionGroup("SII-$($soc.nif)")
 
+    Send-Evento 'fase' @{ nif = $soc.nif; fase = 'guardando' }
     $fdesc = Join-Path $dsoc 'descarga.json'
     $payload = [ordered]@{ nif = $soc.nif; sociedad = $soc.sociedad; carpeta = $soc.carpeta; fecha = (Get-Date).ToString('s'); resultados = $resultados }
     [IO.File]::WriteAllText($fdesc, ($payload | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
@@ -337,6 +402,7 @@ try {
       $item.estado = 'ERROR'
       $item.errores += "sii_actualizar.py aplicar ha fallado: $($r.Error)"
       Write-Log ("   ERROR al aplicar: {0}" -f $r.Error)
+      Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = 0; errores = 1 }
       $resumen.errores++; $resumen.sociedades += $item; continue
     }
     # igual que nombre_pref() de sii_actualizar.py: la carpeta lleva numero ('12. EJEMPLO'), los ficheros no
@@ -353,10 +419,13 @@ try {
     foreach ($e in $item.errores) { Write-Log "   ERROR $e" }
     foreach ($e in $item.no_copiados) { Write-Log "   NO COPIADO (fichero abierto?): $e" }
     if ($item.errores.Count -gt 0 -or $item.no_copiados.Count -gt 0) { $item.estado = 'CON ERRORES'; $resumen.errores++ }
+    $nReg = 0; foreach ($p in $item.periodos) { $nReg += [int]('0' + [string]$p.registros) }
+    Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = $nReg; errores = $item.errores.Count + $item.no_copiados.Count; periodos = @($item.periodos).Count }
     $resumen.sociedades += $item
   }
 
   # 4. Excel consolidado, una sola vez
+  Send-Evento 'consolidado' @{}
   if (@($resumen.sociedades | Where-Object { @($_.periodos).Count -gt 0 }).Count -gt 0) {
     $a = @('consolidado', '--base', $Base, '--out', $Out, '--publicar')
     if ($Hoy) { $a += @('--hoy', $Hoy) }
