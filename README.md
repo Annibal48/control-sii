@@ -43,19 +43,29 @@ irm https://github.com/Annibal48/control-sii/releases/latest/download/instalar.p
 Haz doble clic en **Control SII**, en el escritorio:
 
 ```
-  1. Descargar de Hacienda ahora
-  2. Comparar con mi contabilidad
-  3. Abrir la carpeta de Control SII
-  4. Sociedades y certificados
-  5. Cambiar la descarga automática
-  6. Volver a configurar
-  7. Ayuda
-  8. Salir
+ Control SII                  │ Control SII ──────────────────────────────
+ versión 0.2.8 · solo consulta│   Libros del SII de tus sociedades
+                              │
+ Trabajo                      │   Carpeta              C:\Users\…\Control SII
+   Inicio                     │   Sociedades           4 · desde 07/2017
+   Descargar de Hacienda      │   Descarga automática  solo cuando la lances tú
+   Comparar con mi contabilidad│   Última descarga      16/12/2026 · 4 correctas
+ Consultar                    │
+   Sociedades y certificados  │
+   Abrir la carpeta           │
+ Ajustes                      │
+   Descarga automática        │
+   Volver a configurar        │
+   Ayuda                      │
+   Salir                      │
+ q Salir  F1 Ayuda  F5 Refrescar
 ```
+
+Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón. Las opciones que hacen preguntas (comparar, descarga automática y configurar) se abren un momento en la consola normal y al terminar vuelves a la pantalla. Si prefieres el menú de texto de antes: `control-sii --clasico`.
 
 Al abrirse, mira si hay una versión nueva y te ofrece instalarla, y te enseña cómo fue la última descarga. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador (también con `control-sii ayuda`).
 
-Mientras descarga ves una barra con la sociedad en curso (qué mes está pidiendo) y otra con el total, y una línea por cada sociedad terminada. El detalle técnico, mes a mes, queda en el fichero de log.
+Mientras descarga ves, en su sitio, una barra con el total y otra con la sociedad en curso (qué mes está pidiendo), y una línea por cada sociedad terminada. Al acabar aparece debajo el resultado. El detalle técnico, mes a mes, queda en el fichero de log.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 

@@ -1,4 +1,6 @@
 """Pantallas y preguntas en la consola, pensadas para personas sin conocimientos técnicos."""
+import contextlib
+import io
 import os
 import re
 
@@ -72,7 +74,9 @@ def campos(pares, ancho=None):
     g.add_column(style='grey62', no_wrap=True, width=ancho or max(len(k) for k, _ in pares))
     g.add_column(ratio=1)
     for k, v in pares:
-        g.add_row(k, Text.from_markup(str(v)))
+        t = Text.from_markup(str(v))
+        t.overflow = 'fold'  # las rutas largas siguen en la línea de abajo, sin «…»
+        g.add_row(k, t)
     consola.print(Padding(g, (0, 0, 0, 2)))
 
 
@@ -158,8 +162,13 @@ def elegir_carpeta(titulo_ventana, inicial=None):
 
 def tabla(columnas, filas, justificar=None):
     t = Table(show_header=True, header_style='grey62', box=None, padding=(0, 2), pad_edge=True)
+    filas = [[str(x) for x in f] for f in filas]
+    # la primera columna (nombres) es la que se acorta con «…» si no cabe; las demás conservan su ancho
+    anchos = [max([len(c)] + [Text.from_markup(f[i]).cell_len for f in filas if i < len(f)]) for i, c in enumerate(columnas)]
+    resto = consola.width - sum(a + 4 for a in anchos[1:]) - 4 - 1
     for i, c in enumerate(columnas):
-        t.add_column(c, justify=(justificar or {}).get(i, 'left'), no_wrap=(i == 0), overflow='ellipsis')
+        t.add_column(c, justify=(justificar or {}).get(i, 'left'), no_wrap=True, overflow='ellipsis',
+                     min_width=None if i == 0 else anchos[i], max_width=max(resto, 12) if i == 0 else None)
     for f in filas:
         t.add_row(*[str(x) for x in f])
     consola.print(t)
@@ -172,3 +181,16 @@ def pausa():
         input('\n  Pulsa Intro para continuar…')
     except EOFError:
         pass
+
+
+@contextlib.contextmanager
+def capturar(ancho=100):
+    """Redirige todo lo que se pinta con ui a un búfer (para enseñarlo dentro de la pantalla completa).
+    Al salir, buf.getvalue() tiene el texto con colores ANSI."""
+    global consola
+    anterior, buf = consola, io.StringIO()
+    consola = Console(file=buf, width=max(int(ancho), 40), force_terminal=True, color_system='truecolor', highlight=False)
+    try:
+        yield buf
+    finally:
+        consola = anterior

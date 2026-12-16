@@ -38,15 +38,17 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Solo consulta[/]: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad."""),
 
         ('El menú, opción por opción', """
-[bold]1. Descargar de Hacienda ahora[/]   descarga los meses pendientes de todas las sociedades.
-[bold]2. Comparar con mi contabilidad[/]  cruza el SII con los libros de IVA de la carpeta de libros.
-[bold]3. Abrir la carpeta[/]              abre la carpeta donde está todo.
-[bold]4. Sociedades y certificados[/]     qué certificado tiene cada sociedad y hasta cuándo vale.
-[bold]5. Descarga automática[/]           cada cuánto se descarga sola y si te avisa al terminar.
-[bold]6. Volver a configurar[/]           cambia carpetas o sociedades.
-[bold]7. Ayuda[/]                         esta pantalla.
+[bold]Inicio[/]                         carpeta, sociedades y cómo fue la última descarga.
+[bold]Descargar de Hacienda[/]          descarga los meses pendientes de todas las sociedades.
+[bold]Comparar con mi contabilidad[/]   cruza el SII con los libros de IVA de la carpeta de libros.
+[bold]Sociedades y certificados[/]      qué certificado tiene cada sociedad y hasta cuándo vale.
+[bold]Abrir la carpeta[/]               abre la carpeta donde está todo.
+[bold]Descarga automática[/]            cada cuánto se descarga sola y si te avisa al terminar.
+[bold]Volver a configurar[/]            cambia carpetas o sociedades.
+[bold]Ayuda[/]                          esta pantalla.
 
-Escribe el número y pulsa Intro. Lo que aparece entre paréntesis es la respuesta por defecto."""),
+El menú está siempre a la izquierda. Muévete con ↑ ↓ y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
+Comparar, Descarga automática y Volver a configurar hacen preguntas: se abren un momento en la consola normal (lo que aparece entre paréntesis es la respuesta por defecto) y al terminar vuelves aquí."""),
 
         ('La descarga, paso a paso', """
 Para cada sociedad, por orden:

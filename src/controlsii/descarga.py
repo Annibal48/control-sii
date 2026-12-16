@@ -47,8 +47,7 @@ class Progreso:
             self.n = int(e.get('sociedades') or 0)
             self.total = self.p.add_task('[bold]Total[/]', total=max(self.n, 1), detalle=f'0 de {self.n} sociedades')
         elif t == 'espera':
-            self.c.print(f'  [yellow]⚠[/] No hay ningún certificado en Windows (¿gestor de certificados cerrado?). '
-                         f'Vuelvo a mirar cada {e.get("minutos")} min, hasta las {e.get("hasta")}.')
+            self.c.print('  ' + texto_espera(e))
         elif t == 'sociedad':
             nif = e.get('nif')
             self.nombres[nif] = e.get('nombre') or nif
@@ -60,28 +59,12 @@ class Progreso:
         elif t in ('fase', 'paso') and self.soc is not None:
             fase = e.get('fase')
             if t == 'paso':
-                txt = {'proveedores': 'facturas de proveedores', 'libros': 'libros'}.get(fase, fase)
-                self.p.update(self.soc, total=e.get('total'), completed=e.get('hecho'),
-                              detalle=f'[dim]{txt} · {e.get("periodo", "")} · {e.get("hecho")}/{e.get("total")}[/]')
+                self.p.update(self.soc, total=e.get('total'), completed=e.get('hecho'), detalle=f'[dim]{texto_fase(e)}[/]')
             else:
-                self.p.update(self.soc, total=None, completed=0, detalle=f'[dim]{FASES.get(fase, fase)}[/]')
+                self.p.update(self.soc, total=None, completed=0, detalle=f'[dim]{texto_fase(e)}[/]')
         elif t == 'fin_sociedad':
             nif = e.get('nif')
-            nombre = f'{self.nombres.get(nif, nif)[:40]:<40}'
-            dur = _dur(time.time() - self.inicio.get(nif, time.time()))
-            est = e.get('estado')
-            if est == 'SIN CERTIFICADO':
-                self.c.print(f'  [red]✗[/] {nombre}  [red]sin certificado[/]')
-            elif est == 'NO ESTA EN EL SII':
-                self.c.print(f'  [grey50]–[/] {nombre}  [grey62]fuera del SII: no se descarga[/]')
-            else:
-                reg = int(e.get('registros') or 0)
-                meses = int(e.get('periodos') or 0)
-                txt = (f'{meses} {"mes" if meses == 1 else "meses"} · {_n(reg)} facturas' if meses else 'nada pendiente')
-                n = int(e.get('errores') or 0)
-                marca = '[green]✓[/]' if not n else '[yellow]⚠[/]'
-                extra = '' if not n else f'  [yellow]{n} {"aviso" if n == 1 else "avisos"}[/]'
-                self.c.print(f'  {marca} {nombre}  [grey62]{txt} · {dur}[/]{extra}')
+            self.c.print('  ' + linea_fin(e, self.nombres.get(nif, nif), time.time() - self.inicio.get(nif, time.time())))
             if self.soc is not None:
                 self.p.remove_task(self.soc)
                 self.soc = None
@@ -93,22 +76,59 @@ class Progreso:
             self.soc = self.p.add_task('Excel consolidado', total=None, detalle='[dim]juntando todas las sociedades[/]')
 
 
-def _lanzar(args, env):
-    """Ejecuta el motor y pinta el progreso. Las líneas que no son eventos (errores de PowerShell) se muestran
-    tal cual al final."""
+def linea_fin(e, nombre, segundos):
+    """Línea fija de una sociedad terminada: marca de estado, nombre y lo descargado (marcado de Rich)."""
+    nombre = f'{str(nombre)[:40]:<40}'
+    est = e.get('estado')
+    if est == 'SIN CERTIFICADO':
+        return f'[red]✗[/] {nombre}  [red]sin certificado[/]'
+    if est == 'NO ESTA EN EL SII':
+        return f'[grey50]–[/] {nombre}  [grey62]fuera del SII: no se descarga[/]'
+    reg = int(e.get('registros') or 0)
+    meses = int(e.get('periodos') or 0)
+    txt = f'{meses} {"mes" if meses == 1 else "meses"} · {_n(reg)} facturas' if meses else 'nada pendiente'
+    n = int(e.get('errores') or 0)
+    marca = '[green]✓[/]' if not n else '[yellow]⚠[/]'
+    extra = '' if not n else f'  [yellow]{n} {"aviso" if n == 1 else "avisos"}[/]'
+    return f'{marca} {nombre}  [grey62]{txt} · {_dur(segundos)}[/]{extra}'
+
+
+def texto_fase(e):
+    """Qué está haciendo ahora la sociedad en curso (eventos 'fase' y 'paso')."""
+    fase = e.get('fase')
+    if e.get('tipo') == 'paso':
+        txt = {'proveedores': 'facturas de proveedores', 'libros': 'libros'}.get(fase, fase)
+        return f'{txt} · {e.get("periodo", "")} · {e.get("hecho")}/{e.get("total")}'
+    return FASES.get(fase, fase)
+
+
+def texto_espera(e):
+    return (f'[yellow]⚠[/] No hay ningún certificado en Windows (¿gestor de certificados cerrado?). '
+            f'Vuelvo a mirar cada {e.get("minutos")} min, hasta las {e.get("hasta")}')
+
+
+def lanzar(args, env, al_evento):
+    """Ejecuta el motor y pasa cada evento '@@{json}' a al_evento. Devuelve (código, otras líneas): las que no
+    son eventos (errores de PowerShell), para enseñarlas al final."""
     otras = []
-    p = subprocess.Popen(args + ['-Eventos'], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.Popen(args + ['-Eventos'], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    for linea in iter(p.stdout.readline, b''):
+        t = linea.decode('utf-8', errors='replace').rstrip()
+        if t.startswith('@@'):
+            try:
+                al_evento(json.loads(t[2:]))
+            except ValueError:
+                pass
+        elif t.strip():
+            otras.append(t)
+    return p.wait(), otras
+
+
+def _lanzar(args, env):
+    """Ejecuta el motor y pinta el progreso en la consola."""
     with Progreso(ui.consola) as prog:
-        for linea in iter(p.stdout.readline, b''):
-            t = linea.decode('utf-8', errors='replace').rstrip()
-            if t.startswith('@@'):
-                try:
-                    prog.evento(json.loads(t[2:]))
-                except ValueError:
-                    pass
-            elif t.strip():
-                otras.append(t)
-    cod = p.wait()
+        cod, otras = lanzar(args, env, prog.evento)
     for t in otras[-15:]:
         ui.info(t)
     return cod
@@ -151,8 +171,8 @@ def ruta_resultado(cfg):
 ultimo = None  # resultado de la última descarga (para el aviso de Windows)
 
 
-def ejecutar(cfg, nifs=None, todo=False, programada=False):
-    """Lanza la descarga y muestra el resumen. Devuelve el código de salida (0 = todo bien)."""
+def preparar(cfg, nifs=None, todo=False, programada=False):
+    """Orden para el motor. Devuelve (args, env, revisar, profunda)."""
     revisar, profunda = meses_a_revisar(cfg)
     C.sincronizar_sociedades(cfg)
     args = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(MOTOR, 'descargar.ps1'),
@@ -164,13 +184,11 @@ def ejecutar(cfg, nifs=None, todo=False, programada=False):
     if programada and not cfg.get('espera_certificados_min'):
         args += ['-EsperaCertificadosMin', '0']
     env = dict(os.environ, SII_CONFIG=C.ruta_config(), PYTHONIOENCODING='utf-8')
+    return args, env, revisar, profunda
 
-    ui.titulo('Descarga de Hacienda (SII)', 'Solo consulta: no se envía ni se modifica nada en la AEAT.')
-    if profunda:
-        ui.info(f'Primera descarga del mes: también se repasan los {revisar} últimos meses cerrados.')
-    ui.texto()
-    cod = _lanzar(args, env)
 
+def cerrar(cfg, profunda, nifs=None):
+    """Lee el resultado que deja el motor y anota la revisión profunda del mes. Devuelve el resultado (o None)."""
     res = None
     try:
         with open(ruta_resultado(cfg), encoding='utf-8-sig') as f:
@@ -183,6 +201,18 @@ def ejecutar(cfg, nifs=None, todo=False, programada=False):
         _guardar_estado(e)
     global ultimo
     ultimo = res
+    return res
+
+
+def ejecutar(cfg, nifs=None, todo=False, programada=False):
+    """Lanza la descarga y muestra el resumen. Devuelve el código de salida (0 = todo bien)."""
+    args, env, revisar, profunda = preparar(cfg, nifs, todo, programada)
+    ui.titulo('Descarga de Hacienda (SII)', 'Solo consulta: no se envía ni se modifica nada en la AEAT.')
+    if profunda:
+        ui.info(f'Primera descarga del mes: también se repasan los {revisar} últimos meses cerrados.')
+    ui.texto()
+    cod = _lanzar(args, env)
+    res = cerrar(cfg, profunda, nifs)
     resumen(res, cfg)
     return cod
 
@@ -239,7 +269,7 @@ def resumen(res, cfg):
                       _n(prov.get('registros') or 0) if prov else '–'])
     if filas:
         ui.consola.print()
-        ui.tabla(['Sociedad', 'Estado', 'Meses', 'Facturas', 'De proveedores'], filas, {2: 'right', 3: 'right', 4: 'right'})
+        ui.tabla(['Sociedad', 'Estado', 'Meses', 'Facturas', 'Proveedores'], filas, {2: 'right', 3: 'right', 4: 'right'})
         total = sum(int(p.get('registros') or 0) for x in socs for p in (x.get('periodos') or []))
         ui.consola.print()
         ui.texto(f'{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}  [grey62]·[/]  {recuento(socs)}'

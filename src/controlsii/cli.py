@@ -180,11 +180,25 @@ def cmd_desinstalar(a):
     return 0
 
 
-def menu():
+def _pantalla_completa(clasico=False):
+    """La pantalla completa necesita una consola de verdad; si no la hay (o se pide --clasico), menú clásico."""
+    if clasico or os.environ.get('CONTROLSII_CLASICO'):
+        return False
+    try:
+        import textual  # noqa: F401
+    except ImportError:
+        return False
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def menu(clasico=False):
     from controlsii import actualizar
     if actualizar.ofrecer():
         return 0
     cfg = _cfg_o_asistente()
+    if _pantalla_completa(clasico):
+        from controlsii import tui
+        return tui.ejecutar()
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
         ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),
@@ -216,6 +230,7 @@ def main(argv=None):
                 pass
     ap = argparse.ArgumentParser(prog='control-sii', description='Descarga los libros registro del SII de la AEAT y los compara con tu contabilidad.')
     ap.add_argument('--version', action='version', version=f'control-sii {__version__}')
+    ap.add_argument('--clasico', action='store_true', help='menú de texto en vez de la pantalla completa')
     sp = ap.add_subparsers(dest='cmd')
     c = sp.add_parser('configurar', help='asistente de configuración')
     c.add_argument('--sin-descarga', action='store_true', help='no ofrecer la primera descarga al terminar')
@@ -235,7 +250,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         if not a.cmd:
-            return sys.exit(menu())
+            return sys.exit(menu(a.clasico))
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
              'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
