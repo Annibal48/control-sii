@@ -27,7 +27,7 @@ CAMPOS = OrderedDict([
                                          'numero documento', 'documento', 'serie y numero', 'serie numero', 'referencia',
                                          'numero', 'num', 'n'])),
     ('serie', ('Serie (si va aparte)', False, ['serie', 'serie factura'])),
-    ('fecha', ('Fecha de expedición', True, ['fecha expedicion', 'fecha factura', 'fecha emision', 'fecha fra',
+    ('fecha', ('Fecha de expedición', False, ['fecha expedicion', 'fecha factura', 'fecha emision', 'fecha fra',
                                              'f factura', 'f expedicion', 'fecha documento', 'fecha doc', 'fecha'])),
     ('fecha_contable', ('Fecha contable / registro', False, ['fecha contable', 'fecha registro', 'fecha contabilizacion',
                                                            'fecha asiento', 'f registro', 'f contable', 'fecha recepcion',
@@ -37,17 +37,27 @@ CAMPOS = OrderedDict([
                                                   'nif emisor', 'nif destinatario', 'dni', 'identificador', 'vat', 'nif iva'])),
     ('nombre', ('Nombre de cliente / proveedor', False, ['razon social', 'nombre', 'proveedor', 'cliente', 'tercero',
                                                          'contraparte', 'denominacion', 'nombre proveedor', 'nombre cliente',
-                                                         'acreedor', 'deudor'])),
+                                                         'acreedor', 'deudor', 'entidad', 'nombre tercero'])),
     ('base', ('Base imponible', True, ['base imponible', 'base', 'importe base', 'bi', 'b i', 'base iva', 'neto'])),
     ('cuota', ('Cuota de IVA', True, ['cuota iva', 'cuota', 'importe iva', 'iva', 'cuota repercutida', 'cuota soportada',
                                       'cuota deducible', 'impuesto'])),
     ('tipo', ('Tipo de IVA (%)', False, ['tipo iva', '% iva', 'iva %', 'porcentaje iva', 'tipo impositivo', 'tipo', 'tasa', '%'])),
     ('total', ('Total factura', False, ['total factura', 'importe total', 'total', 'importe', 'total documento', 'liquido'])),
-    ('libro', ('Emitida / recibida (si va en una columna)', False, ['libro', 'emitida recibida', 'tipo libro', 'clase'])),
+    ('libro', ('Emitida / recibida (si va en una columna)', False, ['libro', 'emitida recibida', 'tipo libro', 'clase',
+                                                                    'tipo transaccion', 'tipo operacion', 'tipo movimiento',
+                                                                    'tipo registro', 'tipo documento'])),
+    ('sociedad', ('Sociedad (si el fichero trae varias)', False, ['subsidiaria', 'sociedad', 'empresa', 'nif sociedad',
+                                                                  'nif empresa', 'nif titular', 'compania', 'titular',
+                                                                  'nombre sociedad', 'nombre empresa'])),
 ])
+FECHAS = ('fecha', 'fecha_contable')  # basta con una de las dos
 
 MULTIPLES = ('base', 'cuota')  # pueden ir en varias columnas (una por tipo de IVA) que se suman
-EXCLUIR_MULTIPLES = ('retencion', 'irpf', 'recargo', 'total', 'tipo', 'exent', 'no sujet', 'porcentaje')
+EXCLUIR_MULTIPLES = ('retencion', 'irpf', 'recargo', 'total', 'tipo', 'exent', 'no sujet', 'porcentaje', 'autoliquid',
+                     'intracomunitari', 'deducible', 'rectificad')
+EXCLUIR_TOKENS = {'ce', 'isp', 'ue', 'aiv'}  # cuotas autoliquidadas: no se suman a la cuota de la factura
+FORMAS_JURIDICAS = {'s', 'l', 'u', 'a', 'sl', 'slu', 'sa', 'sau', 'slp', 'sll', 'scoop', 'coop', 'sc', 'cb', 'unipersonal',
+                    'sociedad', 'limitada', 'anonima'}
 PALABRAS_E = ('emitid', 'expedid', 'venta', 'repercutid', 'cliente', 'ingreso')
 PALABRAS_R = ('recibid', 'compra', 'soportad', 'proveedor', 'gasto', 'acreedor')
 
@@ -71,7 +81,7 @@ def importe(v):
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    s = str(v).strip().replace(' ', '').replace(' ', '').replace('€', '').replace('EUR', '')
+    s = str(v).strip().replace(' ', '').replace(' ', '').replace(' ', '').replace('€', '').replace('EUR', '')
     if not s or s in ('-', '--'):
         return None
     neg = s.startswith('(') and s.endswith(')')
@@ -208,7 +218,7 @@ def proponer_columnas(cabecera):
         if campo not in res:
             continue
         extra = [i for i, c in enumerate(cols) if i not in asignadas and re.search(r'(^| )' + campo + r'( |$)', c)
-                 and not any(x in c for x in EXCLUIR_MULTIPLES)]
+                 and not any(x in c for x in EXCLUIR_MULTIPLES) and not EXCLUIR_TOKENS & set(c.split())]
         res[campo] = [res[campo]] + extra
         asignadas.update(extra)
     return res
@@ -279,6 +289,7 @@ class Formato:
         self.firma = firma(self.cabecera)
         perfil = cargar_perfiles().get(self.firma)
         self.conocido = perfil is not None
+        self.mapa_libro = (perfil or {}).get('valores_libro', {})
         if perfil:
             idx = {norm_txt(c): i for i, c in enumerate(self.cabecera)}
             self.columnas = {}
@@ -320,7 +331,22 @@ class Formato:
         return self.hojas[self.ih][1][self.ifila + 1:]
 
     def faltan(self):
-        return [k for k, (_, oblig, _) in CAMPOS.items() if oblig and k not in self.columnas]
+        f = [k for k, (_, oblig, _) in CAMPOS.items() if oblig and k not in self.columnas]
+        if not any(k in self.columnas for k in FECHAS):
+            f.append('fecha')
+        return f
+
+    def valores_libro(self):
+        """Valores distintos de la columna «libro» con su libro: {valor: 'E' | 'R' | '-' | None (no se sabe)}."""
+        i = self.columnas.get('libro')
+        if i is None:
+            return {}
+        out = {}
+        for f in self.filas:
+            v = str(f[i]).strip() if i < len(f) and f[i] not in (None, '') else ''
+            if v and v not in out and norm_txt(v) not in ('total', 'totales', 'suma'):
+                out[v] = self.mapa_libro.get(norm_txt(v)) or libro_de_texto(v)
+        return out
 
     def nombre_columnas(self, campo):
         i = self.columnas.get(campo)
@@ -365,13 +391,39 @@ class Formato:
                   'ejemplo_fichero': os.path.basename(self.ruta), 'guardado': date.today().isoformat()}
         if libro in ('E', 'R'):
             perfil['libro'] = libro
+        if self.mapa_libro:
+            perfil['valores_libro'] = self.mapa_libro
         guardar_perfil(self.firma, perfil)
 
 
-def extraer(fmt, libro, nif_titular):
+def _nombre_clave(t):
+    return ' '.join(w for w in norm_txt(t).split() if w not in FORMAS_JURIDICAS)
+
+
+def es_de_sociedad(valor, sociedad):
+    """¿El valor de la columna «Sociedad» (NIF o nombre) es esta sociedad? sociedad: {'nif', 'nombre'}."""
+    if valor in (None, ''):
+        return False
+    if nif_norm(valor) == sociedad['nif']:
+        return True
+    a, b = _nombre_clave(valor), _nombre_clave(sociedad.get('nombre', ''))
+    if not a or not b:
+        return False
+    corto, largo = sorted((a, b), key=len)
+    return a == b or (len(corto) >= 6 and largo.startswith(corto))
+
+
+def libro_de_valor(fmt, v):
+    """'E', 'R', '-' (no es una factura: se ignora) o None (no se sabe)."""
+    return fmt.mapa_libro.get(norm_txt(v)) or libro_de_texto(v)
+
+
+def extraer(fmt, libro, sociedad):
     """Facturas del fichero, ya agrupadas (una por nº de factura y NIF). libro: 'E', 'R' o 'columna'.
+    sociedad: {'nif', 'nombre'}; si el fichero trae una columna de sociedad, solo se leen sus filas.
     Devuelve (facturas, avisos)."""
     col = fmt.columnas
+    nif_titular = sociedad['nif']
 
     def g(f, k):
         i = col.get(k)
@@ -387,7 +439,8 @@ def extraer(fmt, libro, nif_titular):
         vals = [v for v in vals if v is not None]
         return sum(vals) if vals else None
 
-    lineas, avisos, sin_num = [], [], 0
+    lineas, avisos, sin_num, otras, ignoradas = [], [], 0, 0, 0
+    desconocidos = defaultdict(int)
     for n, f in enumerate(fmt.filas, start=fmt.ifila + 2):
         if not any(v not in (None, '') for v in f):
             continue
@@ -396,26 +449,39 @@ def extraer(fmt, libro, nif_titular):
             numero = str(int(g(f, 'numero')))
         serie = str(g(f, 'serie') or '').strip()
         base, cuota = suma(f, 'base'), suma(f, 'cuota')
+        if any(isinstance(v, str) and norm_txt(v) in ('total', 'totales', 'total general', 'suma', 'subtotal') for v in f):
+            continue  # fila de totales
         if not numero:
             if base is not None or cuota is not None:
-                sin_num += 1  # líneas de totales o subtotales
+                sin_num += 1
             continue
         if norm_txt(numero) in ('total', 'totales', 'suma', 'subtotal'):
             continue
-        lb = libro if libro in ('E', 'R') else libro_de_texto(g(f, 'libro'))
-        if lb is None:
-            avisos.append('Fila %d: no sé si es emitida o recibida (columna «%s» = %s).' % (
-                n, fmt.cabecera[col['libro']], g(f, 'libro')))
+        if 'sociedad' in col and not es_de_sociedad(g(f, 'sociedad'), sociedad):
+            otras += 1
             continue
+        lb = libro if libro in ('E', 'R') else libro_de_valor(fmt, g(f, 'libro'))
+        if lb == '-':
+            ignoradas += 1
+            continue
+        if lb is None:
+            desconocidos[str(g(f, 'libro') or '(vacío)')] += 1
+            continue
+        fx, fc = fecha(g(f, 'fecha')), fecha(g(f, 'fecha_contable'))
         lineas.append({'fila': n, 'libro': lb, 'numero': (serie + numero) if serie and not numero.startswith(serie) else numero,
-                       'fecha': fecha(g(f, 'fecha')), 'f_contab': fecha(g(f, 'fecha_contable')),
-                       'nif': nif_norm(g(f, 'nif')), 'nombre': str(g(f, 'nombre') or '').strip(),
+                       'fecha': fx or fc, 'f_contab': fc, 'fecha_real': fx is not None, 'nif': nif_norm(g(f, 'nif')),
+                       'nombre': str(g(f, 'nombre') or '').strip(),
                        'base': base or 0.0, 'cuota': cuota or 0.0, 'total': importe(g(f, 'total'))})
     if sin_num:
         avisos.append('%d fila(s) con importes pero sin nº de factura (totales o subtotales): no se han tenido en cuenta.' % sin_num)
+    for v, k in desconocidos.items():
+        avisos.append('%d fila(s) con «%s» en la columna «%s»: no sé si son emitidas o recibidas y no se han leído.' % (
+            k, v, fmt.cabecera[col['libro']]))
+    if ignoradas:
+        avisos.append('%d fila(s) que no son facturas (según tu indicación) no se han leído.' % ignoradas)
     sin_fecha = sum(1 for l in lineas if l['fecha'] is None)
     if sin_fecha:
-        avisos.append('%d línea(s) sin fecha de expedición reconocible.' % sin_fecha)
+        avisos.append('%d línea(s) sin fecha reconocible.' % sin_fecha)
 
     grupos = OrderedDict()
     for l in lineas:
@@ -428,14 +494,27 @@ def extraer(fmt, libro, nif_titular):
         totales = [l['total'] for l in ls if l['total'] is not None]
         if not totales:
             total = round(base + cuota, 2)
-        elif len(totales) > 1 and len({round(t, 2) for t in totales}) == 1:
-            total = round(totales[0], 2)  # el total de la factura repetido en cada línea de IVA
         else:
-            total = round(sum(totales), 2)
+            # el total puede venir por línea (se suma) o repetido en cada línea de la factura (se toma una vez)
+            cands = [round(sum(totales), 2), round(totales[0], 2)]
+            total = min(cands, key=lambda t: abs(t - (base + cuota)))
         facturas.append({'nif_tit': nif_titular, 'libro': lb, 'numero': ls[0]['numero'], 'norm': norm, 'nif': nif,
                          'nombre': ls[0]['nombre'], 'fecha': ls[0]['fecha'], 'f_contab': ls[0]['f_contab'],
+                         'fecha_real': ls[0]['fecha_real'],
                          'base': base, 'cuota': cuota, 'total': total, 'lineas': len(ls),
                          'origen': '%s (fila %d)' % (os.path.basename(fmt.ruta), ls[0]['fila'])})
+    # signo: hay programas que dan las compras (o las ventas) en negativo; las facturas normales deben ser positivas
+    for lb in ('E', 'R'):
+        fs = [x for x in facturas if x['libro'] == lb and abs(x['total']) > TOL]
+        neg = sum(1 for x in fs if x['total'] < 0)
+        if len(fs) >= 3 and neg > len(fs) * 0.6:
+            for x in facturas:
+                if x['libro'] == lb:
+                    x['base'], x['cuota'], x['total'] = -x['base'], -x['cuota'], -x['total']
+            avisos.append('Las %s venían en negativo: se ha cambiado el signo para compararlas con el SII.' % (
+                'emitidas' if lb == 'E' else 'recibidas'))
+    if otras and not facturas:
+        avisos.append('Ninguna fila es de %s (%d de otras sociedades).' % (sociedad.get('nombre') or nif_titular, otras))
     return facturas, avisos
 
 

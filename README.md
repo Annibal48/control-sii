@@ -63,8 +63,8 @@ Si programaste la descarga automática, no tienes que hacer nada: el ordenador t
 
 ### Comparar con tu contabilidad
 
-1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra.
-2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad.
+1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
+2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas.
 3. En el menú, elige **Comparar con mi contabilidad**.
 
 La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación.
@@ -80,7 +80,7 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 | **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
 | **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro |
 
-Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
+Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
 
 ### Dónde queda todo
 

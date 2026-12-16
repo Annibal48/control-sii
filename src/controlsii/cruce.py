@@ -202,7 +202,7 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
                     nota = (nota + '. ' if nota else '') + 'Total de la contabilidad neto de retención del %d %%' % round(ret * 100)
                 else:
                     difs.append('total SII %.2f / contabilidad %.2f' % (s['total'], f['total']))
-            if s['fexp'] and f['fecha'] and s['fexp'] != f['fecha']:
+            if s['fexp'] and f['fecha'] and f.get('fecha_real', True) and s['fexp'] != f['fecha']:
                 nota = (nota + '. ' if nota else '') + 'Fecha de expedición SII %s / contabilidad %s' % (
                     s['fexp'].strftime('%d/%m/%Y'), f['fecha'].strftime('%d/%m/%Y'))
             fila['resultado'] = 'Importe distinto' if difs else 'OK'
@@ -210,6 +210,24 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
             if s['Estado'].strip().lower() not in ('correcta', 'correcto', ''):
                 fila['detalle'] = ('Estado en la AEAT: %s. ' % s['Estado']) + fila['detalle']
         res.append(fila)
+
+    # facturas y abonos sin enviar que se anulan entre sí (mismo cliente o proveedor)
+    sin = defaultdict(list)
+    for fila in res:
+        if fila['resultado'] in ('FUERA DE PLAZO', 'Pendiente (en plazo)'):
+            sin[(fila['nif_tit'], fila['libro'], fila['nif'])].append(fila)
+    for grupo in sin.values():
+        for a in grupo:
+            if a.get('_pareja'):
+                continue
+            b = next((b for b in grupo if b is not a and not b.get('_pareja') and abs(a['total']) > TOL
+                      and abs(a['total'] + b['total']) <= TOL), None)
+            if b:
+                a['_pareja'] = b['_pareja'] = True
+                a['detalle'] = 'Se anula con %s. %s' % (b['numero'], a['detalle'])
+                b['detalle'] = 'Se anula con %s. %s' % (a['numero'], b['detalle'])
+    for fila in res:
+        fila.pop('_pareja', None)
 
     # meses que cubre cada libro (del primero al último): los registros del SII de esos meses sin casar son «Solo en el SII»
     cobertura = {k: _rango_meses(min(v), max(v)) for k, v in meses.items()}

@@ -48,6 +48,24 @@ def _mostrar(fmt):
     ui.tabla(['Dato', 'Columna del fichero', 'Ejemplo'], filas)
 
 
+def _preguntar_valores_libro(fmt):
+    """Pregunta qué libro es cada valor de la columna emitida/recibida que no se reconoce solo (p. ej. «Nota de crédito»)."""
+    valores = fmt.valores_libro()
+    conocidos = [(v, l) for v, l in valores.items() if l]
+    if conocidos:
+        ui.texto('Columna «%s»:' % fmt.cabecera[fmt.columnas['libro']])
+        for v, l in conocidos:
+            ui.info('  %s → %s' % (v, {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}[l]))
+    for v, l in valores.items():
+        if l:
+            continue
+        n = sum(1 for f in fmt.filas if fmt.columnas['libro'] < len(f) and str(f[fmt.columnas['libro']]).strip() == v)
+        k = ui.elegir('«%s» (%d filas) es…' % (v, n),
+                      ['Factura emitida (venta o abono a cliente)', 'Factura recibida (compra o abono de proveedor)',
+                       'No es una factura (no leer)'], 1)
+        fmt.mapa_libro[L.norm_txt(v)] = 'ER-'[k]
+
+
 def preparar_fichero(ruta, interactivo):
     """Analiza un fichero. Devuelve (Formato, libro) o (None, motivo)."""
     try:
@@ -56,6 +74,9 @@ def preparar_fichero(ruta, interactivo):
         return None, str(e)
     libro = fmt.libro_detectado()
     if fmt.conocido and not fmt.faltan() and libro:
+        if libro == 'columna' and interactivo and None in fmt.valores_libro().values():
+            _preguntar_valores_libro(fmt)  # han aparecido tipos de transacción nuevos
+            fmt.guardar()
         return fmt, libro
     if not interactivo:
         return None, 'formato nuevo: ábrelo una vez desde el menú («Comparar con mi contabilidad») para indicar sus columnas'
@@ -78,6 +99,8 @@ def preparar_fichero(ruta, interactivo):
             libro = 'ER'[k]
     else:
         libro = 'columna'
+    if libro == 'columna':
+        _preguntar_valores_libro(fmt)
     fmt.guardar(libro if libro in 'ER' else None)
     L.recordar_libro(ruta, libro)
     ui.ok('Formato guardado: la próxima vez se leerá sin preguntar.')
@@ -97,11 +120,8 @@ def ejecutar(cfg, programada=False, hoy=None):
         return 2
     ficheros, facturas, leidos = [], [], []
     for s in sociedades:
-        carpeta = os.path.join(raiz_libros, s['carpeta'])
-        fs = L.ficheros_sociedad(carpeta)
-        if len(sociedades) == 1:
-            fs += L.ficheros_sociedad(raiz_libros)
-        ficheros += [(s, f) for f in fs]
+        ficheros += [(s, f) for f in L.ficheros_sociedad(os.path.join(raiz_libros, s['carpeta']))]
+    ficheros += [(None, f) for f in L.ficheros_sociedad(raiz_libros)]  # ficheros de grupo, en la raíz
     if not ficheros:
         ui.aviso('No hay ningún libro de IVA en «%s».' % raiz_libros)
         ui.texto('Exporta de tu programa contable el libro de facturas emitidas y el de recibidas (Excel o CSV)')
@@ -111,23 +131,41 @@ def ejecutar(cfg, programada=False, hoy=None):
         if interactivo and os.path.isdir(raiz_libros) and ui.si_no('¿Abro la carpeta?', True):
             os.startfile(raiz_libros)
         return 0
-    con_rec = set()
+    con_rec, vistos = set(), set()
     for s, ruta in ficheros:
         fmt, libro = preparar_fichero(ruta, interactivo)
         nombre = os.path.relpath(ruta, raiz_libros)
         if fmt is None:
             ui.aviso('%s: no se ha leído (%s).' % (nombre, libro))
-            leidos.append({'nif': s['nif'], 'fichero': nombre, 'libro': '', 'facturas': 0, 'formato': 'no leído', 'avisos': [libro]})
+            leidos.append({'nif': s['nif'] if s else '', 'fichero': nombre, 'libro': '', 'facturas': 0,
+                           'formato': 'no leído', 'avisos': [libro]})
             continue
-        fs, avisos = L.extraer(fmt, libro, s['nif'])
-        facturas += fs
-        if any(f['libro'] == 'R' for f in fs):
-            con_rec.add(s['nif'])
-        leidos.append({'nif': s['nif'], 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': len(fs),
-                       'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos})
-        ui.info('%s · %s · %d facturas' % (nombre, ETIQ_LIBRO[libro], len(fs)))
-        for a in avisos[:5]:
-            ui.aviso('   ' + a)
+        if s is not None:
+            destino = [s]
+        elif 'sociedad' in fmt.columnas:
+            destino = sociedades  # fichero de grupo: cada sociedad se queda con sus filas
+        elif len(sociedades) == 1:
+            destino = sociedades
+        else:
+            msg = 'está fuera de las carpetas de las sociedades y no tiene columna de sociedad: muévelo a la de su sociedad'
+            ui.aviso('%s: %s.' % (nombre, msg))
+            leidos.append({'nif': '', 'fichero': nombre, 'libro': '', 'facturas': 0, 'formato': 'no leído', 'avisos': [msg]})
+            continue
+        for soc in destino:
+            fs, avisos = L.extraer(fmt, libro, soc)
+            if s is None and len(destino) > 1 and not fs:
+                continue  # en el fichero de grupo no hay filas de esta sociedad
+            facturas += fs
+            if any(f['libro'] == 'R' for f in fs):
+                con_rec.add(soc['nif'])
+            leidos.append({'nif': soc['nif'], 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': len(fs),
+                           'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos})
+            ui.info('%s · %s%s · %d facturas' % (nombre, ETIQ_LIBRO[libro],
+                                                 ' · ' + soc['nombre'] if len(destino) > 1 or 'sociedad' in fmt.columnas else '',
+                                                 len(fs)))
+            for a in [a for a in avisos if a not in vistos][:5]:
+                ui.aviso('   ' + a)
+                vistos.add(a)
     if not facturas:
         ui.aviso('No se ha leído ninguna factura.')
         return 1
