@@ -1,8 +1,11 @@
 """Ayuda dentro del programa: temas cortos, en lenguaje llano, con las rutas reales de este ordenador."""
 import os
+import re
 import webbrowser
 
-from rich.panel import Panel
+from rich.padding import Padding
+from rich.table import Table
+from rich.text import Text
 
 from controlsii import config as C
 from controlsii import ui
@@ -48,10 +51,9 @@ Escribe el número y pulsa Intro. Lo que aparece entre paréntesis es la respues
         ('La descarga, paso a paso', """
 Para cada sociedad, por orden:
   1. Busca su certificado en Windows. Si no está: [red]✗ sin certificado[/].
-  2. Hace una consulta para ver si está dada de alta en el SII. Si no: [dim]– no está en el SII[/] y pasa a la siguiente.
+  2. Hace una consulta para ver si está dada de alta en el SII. Si no: [grey50]–[/] fuera del SII, y pasa a la siguiente.
   3. Descarga las facturas que los proveedores han declarado a su nombre (últimos 12 meses).
-  4. Descarga los libros mes a mes. La primera vez empieza en julio de 2017 y tarda unos minutos por sociedad;
-     después solo pide los meses pendientes y el último mes cerrado.
+  4. Descarga los libros mes a mes. La primera vez empieza en julio de 2017 y tarda unos minutos por sociedad; después solo pide los meses pendientes y el último mes cerrado.
   5. Guarda los CSV y el Excel de la sociedad.
 
 Mientras descarga verás una barra por sociedad y otra con el total. Al terminar, una tabla con lo descargado.
@@ -110,9 +112,11 @@ def mostrar(cfg=None):
     cfg = cfg if cfg is not None else C.cargar()
     lista = temas(cfg)
     while True:
-        ui.titulo('Ayuda', 'Elige un tema. 0 para volver.')
+        ui.titulo('Ayuda', 'Elige un tema, o 0 para volver')
+        ui.texto()
         for i, (t, _) in enumerate(lista, 1):
-            ui.texto(f'[bold]{i}[/]. {t}')
+            ui.texto(f'  [bold]{i}[/]  {t}')
+        ui.texto()
         r = ui.preguntar('Tema (0 para volver)', '0')
         if not r.isdigit() or not 0 <= int(r) <= len(lista):
             ui.error(f'Escribe un número del 0 al {len(lista)}.')
@@ -124,7 +128,23 @@ def mostrar(cfg=None):
             webbrowser.open(GUIA)
             ui.ok(f'Abierta en el navegador: {GUIA}')
         else:
+            ui.titulo(titulo)
             ui.consola.print()
-            ui.consola.print(Panel(cuerpo.strip('\n'), title=f'[bold]{titulo}[/]', title_align='left',
-                                   border_style='blue', padding=(1, 2)))
+            _cuerpo(cuerpo)
         ui.pausa()
+
+
+def _cuerpo(cuerpo):
+    """Pinta un tema: párrafos con margen y listas («1. …», «- …») con sangría francesa, para que al partir
+    una línea larga el texto siga alineado y no vuelva a la columna 0."""
+    for linea in cuerpo.strip('\n').split('\n'):
+        m = re.match(r'^(\s*)(\d+\.|[-•])\s+(.*)$', linea)
+        if m:
+            g = Table.grid(padding=(0, 1))
+            g.add_column(width=len(m.group(2)), justify='right', no_wrap=True)
+            g.add_column(ratio=1)
+            g.add_row(m.group(2), Text.from_markup(m.group(3)))
+            ui.consola.print(Padding(g, (0, 2, 0, 2 + len(m.group(1)))))
+        else:
+            sang = len(linea) - len(linea.lstrip(' '))
+            ui.consola.print(Padding(Text.from_markup(linea.strip()), (0, 2, 0, 2 + sang)) if linea.strip() else '')

@@ -37,7 +37,7 @@ def test_progreso_de_la_descarga():
             p.evento(e)
     texto = buf.getvalue()
     assert '✓ EMPRESA UNO, S.L.' in texto and '  4 meses · 1.234 facturas' in texto
-    assert 'no está dada de alta en el SII' in texto
+    assert 'fuera del SII: no se descarga' in texto
     assert '✗ EMPRESA TRES, S.L.' in texto and 'sin certificado' in texto
 
 
@@ -50,8 +50,8 @@ def test_resumen_con_totales(monkeypatch):
         {'sociedad': 'TRES', 'estado': 'SIN CERTIFICADO', 'periodos': []}], 'duracion_segundos': 75}
     D.resumen(res, {'rutas': {'descargas_aeat': 'X'}})
     texto = buf.getvalue()
-    assert '3 sociedades: 1 correcta, 1 fuera del SII, 1 sin certificado · 15 facturas' in texto
-    assert 'quítalas en «Volver a configurar»' in texto
+    assert '3 sociedades  ·  1 correcta  ·  1 fuera del SII  ·  1 sin certificado  ·  15 facturas' in texto
+    assert 'quítala en «Volver a configurar»' in ' '.join(texto.split())
 
 
 def test_ayuda_todos_los_temas(monkeypatch):
@@ -63,7 +63,7 @@ def test_ayuda_todos_los_temas(monkeypatch):
     monkeypatch.setattr(ayuda.ui, 'preguntar', lambda *a, **k: next(respuestas))
     assert ayuda.mostrar({'rutas': {}}) == 0
     texto = buf.getvalue()
-    assert 'Solo consulta' in texto and 'no está en el SII' in texto and 'Escribe un número del 0' in texto
+    assert 'Solo consulta' in texto and 'fuera del SII' in texto and 'Escribe un número del 0' in texto
 
 
 def test_comando_ayuda_registrado(monkeypatch):

@@ -3,42 +3,77 @@ import os
 import re
 
 from rich.console import Console
-from rich.panel import Panel
+from rich.padding import Padding
 from rich.prompt import Prompt
 from rich.table import Table
+from rich.text import Text
 
 consola = Console(highlight=False)
+
+# Estilo de consola: sobrio, como un libro registro. Títulos con una regla fina en lugar de cajas; el azul solo
+# en el título de cada pantalla; colores únicamente para estados (verde, ámbar, rojo) en una columna fija de
+# marcas (✓ – ⚠ ✗); las líneas largas siguen con sangría, nunca desde la columna 0.
+ACENTO = 'bold #5f87af'
+REGLA = 'grey35'
+MARCAS = {'ok': ('✓', 'green'), 'aviso': ('⚠', 'yellow'), 'error': ('✗', 'red'), 'nada': ('–', 'grey50')}
+
+
+def _sin_punto(t):
+    """Los mensajes cortos (una sola frase) no llevan punto final."""
+    t = str(t)
+    return t[:-1] if t.endswith('.') and not t.endswith('..') and '. ' not in t else t
 
 
 def titulo(texto, subtitulo=None):
     consola.print()
-    consola.print(Panel(f'[bold]{texto}[/]' + (f'\n[dim]{subtitulo}[/]' if subtitulo else ''),
-                        border_style='blue', expand=False, padding=(0, 2)))
+    consola.rule(f'[{ACENTO}]{texto}[/]', align='left', style=REGLA)
+    if subtitulo:
+        consola.print(Padding(Text.from_markup(subtitulo, style='grey62'), (0, 0, 0, 2)))
 
 
 def paso(n, total, texto):
     consola.print()
-    consola.rule(f'[bold blue]Paso {n} de {total}[/] · {texto}', align='left', style='blue')
+    consola.rule(f'[{ACENTO}]Paso {n} de {total}[/] [grey62]· {texto}[/]', align='left', style=REGLA)
+
+
+def marca(tipo, texto, sangria=2):
+    """Una línea con su marca de estado en una columna fija; si no cabe, sigue alineada con el texto."""
+    simbolo, color = MARCAS[tipo]
+    g = Table.grid(padding=(0, 1))
+    g.add_column(width=1, style=color, no_wrap=True)
+    g.add_column(ratio=1)
+    g.add_row(simbolo, Text.from_markup(_sin_punto(texto)))
+    consola.print(Padding(g, (0, 0, 0, sangria)))
 
 
 def ok(texto):
-    consola.print(f'  [green]✓[/] {texto}')
+    marca('ok', texto)
 
 
 def aviso(texto):
-    consola.print(f'  [yellow]⚠[/] {texto}')
+    marca('aviso', texto)
 
 
 def error(texto):
-    consola.print(f'  [red]✗[/] {texto}')
+    marca('error', texto)
 
 
 def info(texto):
-    consola.print(f'    [dim]{texto}[/]')
+    consola.print(Padding(Text.from_markup(str(texto), style='grey62'), (0, 0, 0, 4)))
 
 
 def texto(t=''):
-    consola.print(f'  {t}' if t else '')
+    consola.print(Padding(Text.from_markup(str(t)), (0, 0, 0, 2)) if t else '')
+
+
+def campos(pares, ancho=None):
+    """Etiquetas alineadas a la izquierda y valores en una columna, como la cabecera de un libro."""
+    g = Table.grid(padding=(0, 3))
+    g.add_column(style='grey62', no_wrap=True, width=ancho or max(len(k) for k, _ in pares))
+    g.add_column(ratio=1)
+    for k, v in pares:
+        g.add_row(k, Text.from_markup(str(v)))
+    consola.print(Padding(g, (0, 0, 0, 2)))
 
 
 def preguntar(pregunta, defecto=None):
@@ -59,11 +94,18 @@ def si_no(pregunta, defecto=True):
         error('Responde s (sí) o n (no).')
 
 
-def elegir(pregunta, opciones, defecto=1):
-    """opciones: lista de textos. Devuelve el índice (desde 0) de la elegida."""
+def elegir(pregunta, opciones, defecto=1, grupos=None):
+    """opciones: lista de textos. Devuelve el índice (desde 0) de la elegida.
+    grupos: {índice de la primera opción del grupo: nombre}, para separar el menú en bloques."""
     consola.print(f'  {pregunta}')
+    ancho = len(str(len(opciones)))
     for i, o in enumerate(opciones, 1):
-        consola.print(f'    [bold]{i}[/]. {o}')
+        if grupos and (i - 1) in grupos:
+            if i > 1:
+                consola.print()
+            if grupos[i - 1].strip():
+                consola.print(f'    [grey50]{grupos[i - 1]}[/]')
+        consola.print(f'    [bold]{i:>{ancho}}[/]  {o}')
     while True:
         r = preguntar('Escribe el número', str(defecto))
         if r.isdigit() and 1 <= int(r) <= len(opciones):
@@ -115,9 +157,9 @@ def elegir_carpeta(titulo_ventana, inicial=None):
 
 
 def tabla(columnas, filas, justificar=None):
-    t = Table(show_header=True, header_style='bold', box=None, padding=(0, 2), pad_edge=True)
+    t = Table(show_header=True, header_style='grey62', box=None, padding=(0, 2), pad_edge=True)
     for i, c in enumerate(columnas):
-        t.add_column(c, justify=(justificar or {}).get(i, 'left'))
+        t.add_column(c, justify=(justificar or {}).get(i, 'left'), no_wrap=(i == 0), overflow='ellipsis')
     for f in filas:
         t.add_row(*[str(x) for x in f])
     consola.print(t)

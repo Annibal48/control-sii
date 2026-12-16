@@ -220,7 +220,7 @@ def paso_programacion(cfg):
 
 # ---------------------------------------------------------------- resumen
 def final(cfg, primera):
-    ui.titulo('¡Listo!')
+    ui.titulo('Configuración terminada')
     ui.texto(f'Carpeta: [bold]{cfg["carpeta_datos"]}[/]')
     ui.texto(f'Desde: {cfg["desde"][5:]}/{cfg["desde"][:4]}')
     ui.texto(f'Sociedades: {len(cfg["sociedades"])}')

@@ -25,8 +25,8 @@ class Progreso:
     def __init__(self, consola):
         from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
         self.c = consola
-        self.p = Progress(SpinnerColumn(style='blue'), TextColumn('{task.description}', markup=True),
-                          BarColumn(bar_width=30, complete_style='blue', finished_style='green'),
+        self.p = Progress(SpinnerColumn(style='#5f87af'), TextColumn('{task.description}', markup=True),
+                          BarColumn(bar_width=30, style='grey23', complete_style='#5f87af', finished_style='green'),
                           TextColumn('{task.fields[detalle]}', markup=True), TimeElapsedColumn(),
                           console=consola, transient=True)
         self.total = self.soc = None
@@ -73,14 +73,15 @@ class Progreso:
             if est == 'SIN CERTIFICADO':
                 self.c.print(f'  [red]✗[/] {nombre}  [red]sin certificado[/]')
             elif est == 'NO ESTA EN EL SII':
-                self.c.print(f'  [dim]–[/] {nombre}  [dim]no está dada de alta en el SII: no se descarga[/]')
+                self.c.print(f'  [grey50]–[/] {nombre}  [grey62]fuera del SII: no se descarga[/]')
             else:
                 reg = int(e.get('registros') or 0)
                 meses = int(e.get('periodos') or 0)
-                txt = (f'{meses} meses · {reg:,} facturas'.replace(',', '.') if meses else 'nada pendiente')
-                marca = '[green]✓[/]' if not e.get('errores') else '[yellow]⚠[/]'
-                extra = '' if not e.get('errores') else f'  [yellow]{e.get("errores")} aviso(s)[/]'
-                self.c.print(f'  {marca} {nombre}  [dim]{txt} · {dur}[/]{extra}')
+                txt = (f'{meses} {"mes" if meses == 1 else "meses"} · {_n(reg)} facturas' if meses else 'nada pendiente')
+                n = int(e.get('errores') or 0)
+                marca = '[green]✓[/]' if not n else '[yellow]⚠[/]'
+                extra = '' if not n else f'  [yellow]{n} {"aviso" if n == 1 else "avisos"}[/]'
+                self.c.print(f'  {marca} {nombre}  [grey62]{txt} · {dur}[/]{extra}')
             if self.soc is not None:
                 self.p.remove_task(self.soc)
                 self.soc = None
@@ -186,48 +187,78 @@ def ejecutar(cfg, nifs=None, todo=False, programada=False):
     return cod
 
 
+ESTADOS = {  # estado del motor -> (marca, color, texto); el mismo nombre en todas las pantallas
+    'OK': ('✓', 'green', 'correcta'),
+    'NO ESTA EN EL SII': ('–', 'grey50', 'fuera del SII'),
+    'CON ERRORES': ('⚠', 'yellow', 'con avisos'),
+    'ERROR': ('✗', 'red', 'con error'),
+    'SIN CERTIFICADO': ('✗', 'red', 'sin certificado'),
+}
+PLURALES = {'correcta': 'correctas', 'con avisos': 'con avisos', 'fuera del SII': 'fuera del SII',
+            'con error': 'con error', 'sin certificado': 'sin certificado'}
+
+
+def _n(x):
+    return f'{int(x):,}'.replace(',', '.')
+
+
+def estado(e):
+    m, color, txt = ESTADOS.get(e, ('⚠', 'yellow', str(e or '').lower()))
+    return f'[{color}]{m}[/] {txt}'
+
+
+def recuento(socs):
+    """'13 correctas · 1 con avisos · 1 fuera del SII', en el orden de ESTADOS y con plurales bien puestos."""
+    cuenta = {}
+    for x in socs:
+        cuenta[x.get('estado')] = cuenta.get(x.get('estado'), 0) + 1
+    partes = []
+    for k in list(ESTADOS) + [k for k in cuenta if k not in ESTADOS]:
+        if cuenta.get(k):
+            m, color, txt = ESTADOS.get(k, ('⚠', 'yellow', str(k).lower()))
+            partes.append(f'[{color}]{cuenta[k]} {txt if cuenta[k] == 1 else PLURALES.get(txt, txt)}[/]')
+    return '  [grey62]·[/]  '.join(partes) or '[grey62]sin sociedades[/]'
+
+
 def resumen(res, cfg):
     ui.titulo('Resultado')
     if res is None:
-        ui.error('La descarga no ha dejado resumen. Revisa los mensajes de arriba.')
+        ui.error('La descarga no ha dejado resumen. Revisa los mensajes de arriba')
         return
     if res.get('error_general'):
         ui.error(res['error_general'])
         if 'certificado' in res['error_general'].lower():
             ui.info('Si usas un gestor de certificados, ábrelo y vuelve a lanzar la descarga.')
+    socs = res.get('sociedades', [])
     filas = []
-    for s in res.get('sociedades', []):
+    for s in socs:
         pers = s.get('periodos') or []
-        nuevos = sum(int(p.get('registros') or 0) for p in pers)
-        estado = {'OK': '[green]✓ correcto[/]', 'SIN CERTIFICADO': '[red]✗ sin certificado[/]',
-                  'NO ESTA EN EL SII': '[dim]– no está en el SII[/]'}.get(
-            s.get('estado'), f'[yellow]⚠ {str(s.get("estado", "")).lower()}[/]')
         prov = s.get('proveedores') or {}
-        filas.append([s.get('sociedad') or s.get('nif'), estado, len(pers), f'{nuevos:,}'.replace(',', '.'),
-                      f'{int(prov.get("registros") or 0):,}'.replace(',', '.') if prov else '-'])
+        filas.append([s.get('sociedad') or s.get('nif'), estado(s.get('estado')), len(pers) or '–',
+                      _n(sum(int(p.get('registros') or 0) for p in pers)) if pers else '–',
+                      _n(prov.get('registros') or 0) if prov else '–'])
     if filas:
-        ui.tabla(['Sociedad', 'Estado', 'Meses descargados', 'Facturas', 'De proveedores'], filas,
-                 {2: 'right', 3: 'right', 4: 'right'})
-        socs = res.get('sociedades', [])
-        cuenta = {}
-        for x in socs:
-            cuenta[x.get('estado')] = cuenta.get(x.get('estado'), 0) + 1
-        n_ok = cuenta.pop('OK', 0)
-        partes = [f'{n_ok} correcta' if n_ok == 1 else f'{n_ok} correctas']
-        nombres = {'SIN CERTIFICADO': 'sin certificado', 'NO ESTA EN EL SII': 'fuera del SII', 'CON ERRORES': 'con avisos'}
-        partes += [f'{v} {nombres.get(k, str(k).lower())}' for k, v in cuenta.items()]
+        ui.consola.print()
+        ui.tabla(['Sociedad', 'Estado', 'Meses', 'Facturas', 'De proveedores'], filas, {2: 'right', 3: 'right', 4: 'right'})
         total = sum(int(p.get('registros') or 0) for x in socs for p in (x.get('periodos') or []))
-        ui.texto(f'[bold]{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}[/]: ' + ', '.join(partes) + f' · {total:,} facturas'.replace(',', '.'))
-    for s in res.get('sociedades', []):
-        for e in (s.get('errores') or [])[:5]:
-            ui.aviso(f'{s.get("sociedad") or s.get("nif")}: {e}')
-    fuera = [s.get('sociedad') or s.get('nif') for s in res.get('sociedades', []) if s.get('estado') == 'NO ESTA EN EL SII']
+        ui.consola.print()
+        ui.texto(f'{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}  [grey62]·[/]  {recuento(socs)}'
+                 f'  [grey62]·[/]  {_n(total)} facturas')
+    con_avisos = [s for s in socs if s.get('errores') and s.get('estado') != 'SIN CERTIFICADO']
+    if con_avisos:
+        ui.consola.print()
+    for s in con_avisos:
+        e = s['errores']
+        ui.aviso(f'{(s.get("sociedad") or s.get("nif")).rstrip(".")}: {len(e)} {"aviso" if len(e) == 1 else "avisos"}'
+                 f' [grey62]· por ejemplo: {e[0]}[/]')
+    fuera = [s.get('sociedad') or s.get('nif') for s in socs if s.get('estado') == 'NO ESTA EN EL SII']
     if fuera:
-        ui.info('No están dadas de alta en el SII (la AEAT lo dice en la primera consulta), así que no se descargan: '
-                + ', '.join(x.rstrip('.') for x in fuera) + '. Si no van a estarlo, quítalas en «Volver a configurar».')
+        ui.info('«Fuera del SII»: la AEAT no la tiene dada de alta, así que no se descarga. '
+                'Si no va a estarlo, quítala en «Volver a configurar»')
     if res.get('consolidado') and res['consolidado'] not in ('OK', 'Sin cambios'):
         ui.aviso(res['consolidado'])
-    ui.texto()
-    ui.texto(f'Los ficheros están en: [bold]{cfg["rutas"]["descargas_aeat"]}[/]')
+    ui.consola.print()
     dur = int(res.get('duracion_segundos') or 0)
-    ui.info(f'Duración: {dur // 60} min {dur % 60} s. Detalle técnico: {res.get("log", "")}')
+    log = os.path.basename(str(res.get('log') or ''))
+    ui.campos([('Ficheros', cfg['rutas']['descargas_aeat']),
+               ('Duración', _dur(dur) + (f'  [grey62]· detalle en el log {log}[/]' if log else ''))])

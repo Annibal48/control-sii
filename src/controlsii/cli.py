@@ -122,18 +122,19 @@ def cmd_programar(a):
 
 def cmd_estado(a):
     cfg = C.cargar()
-    ui.titulo(f'Control SII {__version__}')
+    ui.titulo('Control SII', f'Libros del SII de tus sociedades · versión {__version__}')
     if cfg is None:
         ui.aviso('Aún no está configurado. Ejecuta: control-sii configurar')
         return 0
-    ui.texto(f'Carpeta: [bold]{cfg["carpeta_datos"]}[/]')
-    ui.texto(f'Sociedades: {len(cfg["sociedades"])}  ·  desde {cfg["desde"][5:]}/{cfg["desde"][:4]}')
-    ui.texto(f'Descarga automática: {P.describir(cfg.get("programacion"))}')
+    ui.consola.print()
+    auto = P.describir(cfg.get('programacion'))
     e = P.estado()
     if e:
-        ui.info(f'Próxima: {e["proxima"]}  ·  última: {e["ultima"]}')
-    _ultima_descarga(cfg)
-    ui.info(f'Configuración: {C.ruta_config()}  ·  ayuda: opción «Ayuda» o control-sii ayuda')
+        auto += f'  [grey62]· próxima {e["proxima"][:16]}[/]'
+    ui.campos([('Carpeta', cfg['carpeta_datos']),
+               ('Sociedades', f'{len(cfg["sociedades"])}  [grey62]· desde {cfg["desde"][5:]}/{cfg["desde"][:4]}[/]'),
+               ('Descarga automática', auto),
+               ('Última descarga', _ultima_descarga(cfg))])
     return 0
 
 
@@ -145,22 +146,13 @@ def _ultima_descarga(cfg):
         with open(descarga.ruta_resultado(cfg), encoding='utf-8-sig') as f:
             res = json.load(f)
     except (OSError, ValueError):
-        ui.texto('Última descarga: [dim]ninguna todavía[/]')
-        return
+        return '[grey62]ninguna todavía[/]'
     socs = res.get('sociedades') or []
-    if res.get('error_general'):
-        txt = f'[red]no se hizo[/] ({res["error_general"][:80]})'
-    else:
-        ok = sum(1 for s in socs if s.get('estado') == 'OK')
-        malas = [s for s in socs if s.get('estado') not in ('OK', 'NO ESTA EN EL SII')]
-        fuera = sum(1 for s in socs if s.get('estado') == 'NO ESTA EN EL SII')
-        txt = f'[green]{ok} correctas[/]'
-        if malas:
-            txt += f', [yellow]{len(malas)} con problemas[/]'
-        if fuera:
-            txt += f', [dim]{fuera} fuera del SII[/]'
     fecha = str(res.get('fecha') or '')
-    ui.texto(f'Última descarga: {fecha[8:10]}/{fecha[5:7]}/{fecha[:4]} {fecha[11:16]}  ·  {txt}')
+    cuando = f'{fecha[8:10]}/{fecha[5:7]}/{fecha[:4]} {fecha[11:16]}'
+    if res.get('error_general'):
+        return f'{cuando}  [red]✗ no se hizo[/] [grey62]· {res["error_general"][:70]}[/]'
+    return f'{cuando}  [grey62]·[/] {descarga.recuento(socs)}'
 
 
 def cmd_abrir(a):
@@ -203,10 +195,11 @@ def menu():
         ('Ayuda', lambda: cmd_ayuda(None)),
         ('Salir', None),
     ]
+    grupos = {0: 'Trabajo', 2: 'Consultar', 4: 'Ajustes', 6: ''}
     while True:
         cmd_estado(None)
         ui.texto()
-        i = ui.elegir('¿Qué quieres hacer?', [o[0] for o in opciones], 1)
+        i = ui.elegir('¿Qué quieres hacer?', [o[0] for o in opciones], 1, grupos=grupos)
         if opciones[i][1] is None:
             return 0
         opciones[i][1]()
