@@ -84,7 +84,7 @@ def cmd_actualizar(a):
         return 0
     ui.aviso(f'Hay una versión nueva: {u[0]} (tienes la {__version__}).')
     if ui.si_no('¿Actualizar ahora?', True):
-        actualizar.instalar(u[0])
+        actualizar.instalar(u[0], u[2])
         ui.texto('Se ha abierto el instalador en otra ventana.')
     return 0
 

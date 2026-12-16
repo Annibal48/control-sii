@@ -153,15 +153,31 @@ def test_hora_de_la_tarea_validada():
 
 
 # ------------------------------------------------------------------ actualización
+URL_029 = 'https://github.com/otra-cuenta/control-sii/releases/download/v0.2.9/instalar.ps1'
+
+
 def test_actualizar_instala_la_version_ensenada(monkeypatch):
     lanzado = []
     monkeypatch.setattr(A.subprocess, 'Popen', lambda args, **k: lanzado.append(args))
-    A.instalar('0.2.9')
+    A.instalar('0.2.9', URL_029)
     assert lanzado[-1][0] == sistema.POWERSHELL
-    assert 'releases/download/v0.2.9/instalar.ps1' in lanzado[-1][-1]
+    assert 'irm %s | iex' % URL_029 in lanzado[-1][-1]
     assert "CONTROLSII_VERSION='0.2.9'" in lanzado[-1][-1]
+    A.instalar('0.2.9', URL_029 + "; Remove-Item x")  # una dirección con otra cosa no entra en la orden
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+    A.instalar('0.3.0', URL_029)  # ni el instalador de otra versión
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and "CONTROLSII_VERSION='0.3.0'" in lanzado[-1][-1]
     A.instalar("0.2.9'; Remove-Item x")  # una versión con otra cosa no entra en la orden
-    assert 'releases/latest/download/instalar.ps1' in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+
+
+def test_versiones_por_el_numero_del_repositorio():
+    """Ni el programa ni el instalador preguntan a GitHub por el nombre de la cuenta, que puede cambiar de manos."""
+    assert A.API == 'https://api.github.com/repositories/%d/releases/latest' % A.REPO_ID
+    ps1 = open(os.path.join(RAIZ, 'instalar.ps1'), encoding='utf-8').read()
+    assert '$RepoId = %d' % A.REPO_ID in ps1 and 'api.github.com/repositories/$RepoId/releases/' in ps1
+    for f in glob.glob(os.path.join(RAIZ, 'src', 'controlsii', '**', '*.py'), recursive=True) + [os.path.join(RAIZ, 'instalar.ps1')]:
+        assert 'api.github.com/repos/' not in open(f, encoding='utf-8').read(), f
 
 
 def test_version_de_github_con_nombre_raro(monkeypatch):
@@ -180,8 +196,14 @@ def test_version_de_github_con_nombre_raro(monkeypatch):
     monkeypatch.delenv('CONTROLSII_SIN_ACTUALIZAR', raising=False)
     monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, **k: R({'tag_name': 'v9.9.9[/]', 'body': ''}))
     assert A.ultima() is None
-    monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, **k: R({'tag_name': 'v9.9.9', 'body': '- [/] nota'}))
-    assert A.ultima() == ('9.9.9', '- [/] nota')
+    bueno = 'https://github.com/otra-cuenta/control-sii/releases/download/v9.9.9/instalar.ps1'
+    for url, esperado in [(bueno, bueno),
+                          (bueno.replace('9.9.9', '9.9.8'), None),                 # de otra versión
+                          ('https://ejemplo.invalid/v9.9.9/instalar.ps1', None),    # fuera de GitHub
+                          (bueno.replace('otra-cuenta', "otra'cuenta"), None)]:
+        d = {'tag_name': 'v9.9.9', 'body': '- [/] nota', 'assets': [{'name': 'instalar.ps1', 'browser_download_url': url}]}
+        monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, d=d, **k: R(d))
+        assert A.ultima() == ('9.9.9', '- [/] nota', esperado)
 
 
 # ------------------------------------------------------------------ texto con corchetes

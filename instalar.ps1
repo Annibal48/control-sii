@@ -19,7 +19,9 @@
 # 'Continue' y no 'Stop': en PowerShell 5.1, con 'Stop', cualquier aviso que un programa escriba en stderr
 # (uv lo hace) cortaria la instalacion. Los errores se comprueban uno a uno con $LASTEXITCODE.
 $ErrorActionPreference = 'Continue'
-$Repo = 'alvarovillasclaras/control-sii'
+# Numero fijo del repositorio en GitHub. Se pregunta por el y no por el nombre: si la cuenta cambia de nombre y otra
+# persona registra el antiguo, se sigue instalando desde este repositorio y nunca desde el de esa persona.
+$RepoId = 1499190054
 $PythonVersion = '3.12'
 
 function Write-Titulo([string]$t) { Write-Host ''; Write-Host "  $t" -ForegroundColor Cyan; Write-Host ('  ' + ('-' * $t.Length)) -ForegroundColor DarkCyan }
@@ -56,17 +58,21 @@ function Get-Origen {
   # Devuelve el origen a instalar y la fecha de publicacion (para fijar las librerias), o $null si es una copia local.
   if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'pyproject.toml'))) { return @{ Origen = $PSScriptRoot; Fecha = $null } }
   if ($env:CONTROLSII_ORIGEN) { return @{ Origen = $env:CONTROLSII_ORIGEN; Fecha = $null } }
-  $api = "https://api.github.com/repos/$Repo/releases/latest"
-  if ($env:CONTROLSII_VERSION -match '^\d+\.\d+\.\d+$') { $api = "https://api.github.com/repos/$Repo/releases/tags/v$($env:CONTROLSII_VERSION)" }
+  $api = "https://api.github.com/repositories/$RepoId/releases/latest"
+  if ($env:CONTROLSII_VERSION -match '^\d+\.\d+\.\d+$') { $api = "https://api.github.com/repositories/$RepoId/releases/tags/v$($env:CONTROLSII_VERSION)" }
   try {
     $rel = Invoke-RestMethod $api -UseBasicParsing
   } catch {
     Stop-Instalacion "No puedo consultar la version publicada en GitHub ($($_.Exception.Message)). Revisa la conexion a Internet."
   }
-  if ([string]$rel.tag_name -notmatch '^v\d+\.\d+\.\d+$') { Stop-Instalacion "La version publicada en GitHub no tiene un nombre valido ($($rel.tag_name))." }
+  $tag = [string]$rel.tag_name
+  if ($tag -notmatch '^v\d+\.\d+\.\d+$') { Stop-Instalacion "La version publicada en GitHub no tiene un nombre valido ($tag)." }
+  # El nombre actual del repositorio sale de la propia respuesta de GitHub
+  $m = [regex]::Match([string]$rel.html_url, '^https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9._-]+)/releases/tag/' + [regex]::Escape($tag) + '$')
+  if (-not $m.Success) { Stop-Instalacion "GitHub ha devuelto una direccion inesperada para la version $tag." }
   $fecha = $rel.published_at
   if ($fecha -is [datetime]) { $fecha = $fecha.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
-  return @{ Origen = "https://github.com/$Repo/archive/refs/tags/$($rel.tag_name).zip"; Fecha = [string]$fecha }
+  return @{ Origen = "https://github.com/$($m.Groups[1].Value)/archive/refs/tags/$tag.zip"; Fecha = [string]$fecha }
 }
 
 function New-AccesoDirecto([string]$ruta, [string]$exe) {

@@ -9,18 +9,33 @@ from controlsii import __version__
 from controlsii import ui
 from controlsii.sistema import POWERSHELL
 
-REPO = 'alvarovillasclaras/control-sii'
-API = 'https://api.github.com/repos/%s/releases/latest' % REPO
+REPO = 'alvarovillasclaras/control-sii'  # para los enlaces (ayuda, informe)
+# Las versiones se buscan por el número fijo del repositorio en GitHub, no por su nombre: si la cuenta cambia de nombre
+# y otra persona registra el nombre antiguo, el programa sigue yendo a este repositorio y nunca instala nada suyo.
+REPO_ID = 1499190054
+API = 'https://api.github.com/repositories/%d/releases/latest' % REPO_ID
 INSTALADOR = 'https://github.com/%s/releases/latest/download/instalar.ps1' % REPO
-INSTALADOR_DE = 'https://github.com/' + REPO + '/releases/download/v%s/instalar.ps1'
+_VERSION = r'\d+\.\d+\.\d+'
+_URL_INSTALADOR = r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/v(%s)/instalar\.ps1' % _VERSION
 
 
 def _tupla(v):
     return tuple(int(x) for x in re.findall(r'\d+', v or '')[:3])
 
 
+def _instalador(d, version):
+    """Dirección del instalar.ps1 de esa versión tal como la da GitHub (con el nombre actual de la cuenta), o None."""
+    for a in d.get('assets') or []:
+        url = str(a.get('browser_download_url') or '')
+        m = re.fullmatch(_URL_INSTALADOR, url)
+        if a.get('name') == 'instalar.ps1' and m and m.group(1) == version:
+            return url
+    return None
+
+
 def ultima(timeout=2.0):
-    """(versión, notas) de la última release publicada, o None si no se puede saber (sin internet, etc.)."""
+    """(versión, notas, instalador) de la última release publicada, o None si no se puede saber (sin internet, etc.).
+    instalador es la dirección de su instalar.ps1, o None si la release no lo trae."""
     if os.environ.get('CONTROLSII_SIN_ACTUALIZAR'):
         return None
     try:
@@ -29,9 +44,9 @@ def ultima(timeout=2.0):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             d = json.load(r)
         version = str(d.get('tag_name') or '').lstrip('v')
-        if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        if not re.fullmatch(_VERSION, version):
             return None
-        return version, str(d.get('body') or '')
+        return version, str(d.get('body') or ''), _instalador(d, version)
     except Exception:  # noqa: BLE001 - sin conexión, límite de la API…: no molestar
         return None
 
@@ -43,12 +58,15 @@ def hay_nueva(timeout=2.0):
     return None
 
 
-def instalar(version=None):
-    """Lanza el instalador en una ventana nueva (el programa en uso no puede sustituirse a sí mismo). Con version,
-    el instalador de esa versión instala esa misma versión (la que se ha enseñado al usuario)."""
+def instalar(version=None, instalador=None):
+    """Lanza el instalador en una ventana nueva (el programa en uso no puede sustituirse a sí mismo). Con version, se
+    instala esa misma versión (la que se ha enseñado al usuario), con su instalador si viene de ultima()."""
     fija, url = '', INSTALADOR
-    if version and re.fullmatch(r'\d+\.\d+\.\d+', str(version)):
-        fija, url = "$env:CONTROLSII_VERSION='%s'; " % version, INSTALADOR_DE % version
+    if version and re.fullmatch(_VERSION, str(version)):
+        fija = "$env:CONTROLSII_VERSION='%s'; " % version
+        m = re.fullmatch(_URL_INSTALADOR, str(instalador or ''))
+        if m and m.group(1) == version:
+            url = instalador
     cmd = ("$env:CONTROLSII_SIN_ASISTENTE='1'; %sirm %s | iex; "
            "Write-Host ''; Write-Host 'Listo. Ya puedes abrir Control SII de nuevo.'; pause") % (fija, url)
     subprocess.Popen([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd],
@@ -60,13 +78,13 @@ def ofrecer():
     u = hay_nueva()
     if not u:
         return False
-    version, notas = u
+    version, notas, instalador = u
     ui.texto()
     ui.aviso('Hay una versión nueva de Control SII: [bold]%s[/] (tienes la %s).' % (version, __version__))
     lineas = [l.strip() for l in notas.splitlines() if l.strip().startswith(('-', '*'))][:6]
     for l in lineas:
         ui.info('  ' + ui.escape(l.lstrip('-* ').replace('**', '')))
     if ui.si_no('¿Actualizar ahora? (se cierra el programa y se abre el instalador)', True):
-        instalar(version)
+        instalar(version, instalador)
         return True
     return False
