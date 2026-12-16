@@ -1,0 +1,300 @@
+Nº Serie + Nº Factura
+Ejercicio
+Periodo
+Fecha Expedición
+Fecha Operacion
+NIF Destinatario
+Nombre o Razón Social Destinatario
+Tipo de factura
+(Factura) Tipo No Exenta
+(Factura) Tipo Impositivo 1
+(Factura) Base Imponible 1
+(Factura) Cuota Repercutida 1
+(Factura) Tipo de Recargo de Equivalencia 1
+(Factura) Cuota Recargo Equivalencia 1
+(Factura) Tipo Impositivo 2
+(Factura) Base Imponible 2
+(Factura) Cuota Repercutida 2
+(Factura) Tipo de Recargo de Equivalencia 2
+(Factura) Cuota Recargo Equivalencia 2
+(Factura) Tipo Impositivo 3
+(Factura) Base Imponible 3
+(Factura) Cuota Repercutida 3
+(Factura) Tipo de Recargo de Equivalencia 3
+(Factura) Cuota Recargo Equivalencia 3
+(Factura) Tipo Impositivo 4
+(Factura) Base Imponible 4
+(Factura) Cuota Repercutida 4
+(Factura) Tipo de Recargo de Equivalencia 4
+(Factura) Cuota Recargo Equivalencia 4
+(Factura) Tipo Impositivo 5
+(Factura) Base Imponible 5
+(Factura) Cuota Repercutida 5
+(Factura) Tipo de Recargo de Equivalencia 5
+(Factura) Cuota Recargo Equivalencia 5
+(Factura) Tipo Impositivo 6
+(Factura) Base Imponible 6
+(Factura) Cuota Repercutida 6
+(Factura) Tipo de Recargo de Equivalencia 6
+(Factura) Cuota Recargo Equivalencia 6
+(Factura) Tipo Impositivo 7
+(Factura) Base Imponible 7
+(Factura) Cuota Repercutida 7
+(Factura) Tipo de Recargo de Equivalencia 7
+(Factura) Cuota Recargo Equivalencia 7
+(Factura) Tipo Impositivo 8
+(Factura) Base Imponible 8
+(Factura) Cuota Repercutida 8
+(Factura) Tipo de Recargo de Equivalencia 8
+(Factura) Cuota Recargo Equivalencia 8
+(Factura) Tipo Impositivo 9
+(Factura) Base Imponible 9
+(Factura) Cuota Repercutida 9
+(Factura) Tipo de Recargo de Equivalencia 9
+(Factura) Cuota Recargo Equivalencia 9
+(Factura) Tipo Impositivo 10
+(Factura) Base Imponible 10
+(Factura) Cuota Repercutida 10
+(Factura) Tipo de Recargo de Equivalencia 10
+(Factura) Cuota Recargo Equivalencia 10
+(Factura) Tipo Impositivo 11
+(Factura) Base Imponible 11
+(Factura) Cuota Repercutida 11
+(Factura) Tipo de Recargo de Equivalencia 11
+(Factura) Cuota Recargo Equivalencia 11
+(Factura) Tipo Impositivo 12
+(Factura) Base Imponible 12
+(Factura) Cuota Repercutida 12
+(Factura) Tipo de Recargo de Equivalencia 12
+(Factura) Cuota Recargo Equivalencia 12
+(Factura) Base Imponible Sujeta / Exenta 1
+(Factura) Causa Exenta 1
+(Factura) Base Imponible Sujeta / Exenta 2
+(Factura) Causa Exenta 2
+(Factura) Base Imponible Sujeta / Exenta 3
+(Factura) Causa Exenta 3
+(Factura) Base Imponible Sujeta / Exenta 4
+(Factura) Causa Exenta 4
+(Factura) Base Imponible Sujeta / Exenta 5
+(Factura) Causa Exenta 5
+(Factura) Base Imponible Sujeta / Exenta 6
+(Factura) Causa Exenta 6
+(Factura) Base Imponible Sujeta / Exenta 7
+(Factura) Causa Exenta 7
+(Factura) Importe no sujeto por artículo 7, 14, otros
+(Factura) Importe no sujeto por reglas de localización
+(Servicio) Tipo No Exenta
+(Servicio) Tipo Impositivo(%) 1
+(Servicio) Base Imponible 1
+(Servicio) Cuota Repercutida 1
+(Servicio) Tipo Impositivo(%) 2
+(Servicio) Base Imponible 2
+(Servicio) Cuota Repercutida 2
+(Servicio) Tipo Impositivo(%) 3
+(Servicio) Base Imponible 3
+(Servicio) Cuota Repercutida 3
+(Servicio) Tipo Impositivo(%) 4
+(Servicio) Base Imponible 4
+(Servicio) Cuota Repercutida 4
+(Servicio) Tipo Impositivo(%) 5
+(Servicio) Base Imponible 5
+(Servicio) Cuota Repercutida 5
+(Servicio) Tipo Impositivo(%) 6
+(Servicio) Base Imponible 6
+(Servicio) Cuota Repercutida 6
+(Servicio) Tipo Impositivo(%) 7
+(Servicio) Base Imponible 7
+(Servicio) Cuota Repercutida 7
+(Servicio) Tipo Impositivo(%) 8
+(Servicio) Base Imponible 8
+(Servicio) Cuota Repercutida 8
+(Servicio) Tipo Impositivo(%) 9
+(Servicio) Base Imponible 9
+(Servicio) Cuota Repercutida 9
+(Servicio) Tipo Impositivo(%) 10
+(Servicio) Base Imponible 10
+(Servicio) Cuota Repercutida 10
+(Servicio) Tipo Impositivo(%) 11
+(Servicio) Base Imponible 11
+(Servicio) Cuota Repercutida 11
+(Servicio) Tipo Impositivo(%) 12
+(Servicio) Base Imponible 12
+(Servicio) Cuota Repercutida 12
+(Servicio) Base Imponible Sujeta / Exenta 1
+(Servicio) Causa Exenta 1
+(Servicio) Base Imponible Sujeta / Exenta 2
+(Servicio) Causa Exenta 2
+(Servicio) Base Imponible Sujeta / Exenta 3
+(Servicio) Causa Exenta 3
+(Servicio) Base Imponible Sujeta / Exenta 4
+(Servicio) Causa Exenta 4
+(Servicio) Base Imponible Sujeta / Exenta 5
+(Servicio) Causa Exenta 5
+(Servicio) Base Imponible Sujeta / Exenta 6
+(Servicio) Causa Exenta 6
+(Servicio) Base Imponible Sujeta / Exenta 7
+(Servicio) Causa Exenta 7
+(Servicio) Importe no sujeto por artículo 7, 14, otros
+(Servicio) Importe no sujeto por reglas de localización
+(Bienes) Tipo No Exenta
+(Bienes) Tipo Impositivo(%) 1
+(Bienes) Base Imponible 1
+(Bienes) Cuota Repercutida 1
+(Bienes) Tipo de Recargo de Equivalencia 1
+(Bienes) Cuota Recargo Equivalencia 1
+(Bienes) Tipo Impositivo(%) 2
+(Bienes) Base Imponible 2
+(Bienes) Cuota Repercutida 2
+(Bienes) Tipo de Recargo de Equivalencia 2
+(Bienes) Cuota Recargo Equivalencia 2
+(Bienes) Tipo Impositivo(%) 3
+(Bienes) Base Imponible 3
+(Bienes) Cuota Repercutida 3
+(Bienes) Tipo de Recargo de Equivalencia 3
+(Bienes) Cuota Recargo Equivalencia 3
+(Bienes) Tipo Impositivo(%) 4
+(Bienes) Base Imponible 4
+(Bienes) Cuota Repercutida 4
+(Bienes) Tipo de Recargo de Equivalencia 4
+(Bienes) Cuota Recargo Equivalencia 4
+(Bienes) Tipo Impositivo(%) 5
+(Bienes) Base Imponible 5
+(Bienes) Cuota Repercutida 5
+(Bienes) Tipo de Recargo de Equivalencia 5
+(Bienes) Cuota Recargo Equivalencia 5
+(Bienes) Tipo Impositivo(%) 6
+(Bienes) Base Imponible 6
+(Bienes) Cuota Repercutida 6
+(Bienes) Tipo de Recargo de Equivalencia 6
+(Bienes) Cuota Recargo Equivalencia 6
+(Bienes) Tipo Impositivo(%) 7
+(Bienes) Base Imponible 7
+(Bienes) Cuota Repercutida 7
+(Bienes) Tipo de Recargo de Equivalencia 7
+(Bienes) Cuota Recargo Equivalencia 7
+(Bienes) Tipo Impositivo(%) 8
+(Bienes) Base Imponible 8
+(Bienes) Cuota Repercutida 8
+(Bienes) Tipo de Recargo de Equivalencia 8
+(Bienes) Cuota Recargo Equivalencia 8
+(Bienes) Tipo Impositivo(%) 9
+(Bienes) Base Imponible 9
+(Bienes) Cuota Repercutida 9
+(Bienes) Tipo de Recargo de Equivalencia 9
+(Bienes) Cuota Recargo Equivalencia 9
+(Bienes) Tipo Impositivo(%) 10
+(Bienes) Base Imponible 10
+(Bienes) Cuota Repercutida 10
+(Bienes) Tipo de Recargo de Equivalencia 10
+(Bienes) Cuota Recargo Equivalencia 10
+(Bienes) Tipo Impositivo(%) 11
+(Bienes) Base Imponible 11
+(Bienes) Cuota Repercutida 11
+(Bienes) Tipo de Recargo de Equivalencia 11
+(Bienes) Cuota Recargo Equivalencia 11
+(Bienes) Tipo Impositivo(%) 12
+(Bienes) Base Imponible 12
+(Bienes) Cuota Repercutida 12
+(Bienes) Tipo de Recargo de Equivalencia 12
+(Bienes) Cuota Recargo Equivalencia 12
+(Bienes) Base Imponible Sujeta / Exenta 1
+(Bienes) Causa Exenta 1
+(Bienes) Base Imponible Sujeta / Exenta 2
+(Bienes) Causa Exenta 2
+(Bienes) Base Imponible Sujeta / Exenta 3
+(Bienes) Causa Exenta 3
+(Bienes) Base Imponible Sujeta / Exenta 4
+(Bienes) Causa Exenta 4
+(Bienes) Base Imponible Sujeta / Exenta 5
+(Bienes) Causa Exenta 5
+(Bienes) Base Imponible Sujeta / Exenta 6
+(Bienes) Causa Exenta 6
+(Bienes) Base Imponible Sujeta / Exenta 7
+(Bienes) Causa Exenta 7
+(Bienes) Importe no sujeto por artículo 7, 14, otros
+(Bienes) Importe no sujeto por reglas de localización
+Estado
+Estado Cuadre
+NIF Emisor
+Código Pais Destinatario
+Tipo Identificación Destinatario
+Identificador Destinatario
+NIF Titular
+NIF Presentador
+Importe Total
+Fecha Presentación
+Fecha Última Modificación
+Factura Modificada
+NIF Representante Legal
+NIF Representante Legal Contraparte
+NIF Representante Certificado
+Base Imponible a Coste
+Tipo de Factura Rectificativa
+Cupón
+Base Rectificada
+Cuota Rectificada
+Cuota Recargo Rectificada
+Factura emitida por terceros o destinatario
+Varios Destinatarios
+Importe Transmisión Inmubles Sujeto a IVA
+Número Registro Acuerdo Facturación
+Clave de Régimen Especial
+Clave de Régimen Especial Adicional 1
+Clave de Régimen Especial Adicional 2
+Tipo Deglose
+Código Error
+Descripción Error
+CSV
+Cobros
+Agrupadas
+Rectificadas
+Descripción Operación
+Nombre o Razón Social Titular
+Fecha Cuadre
+Contraparte Suma de Base Imponible con Inv. Sujeto Pasivo
+Contraparte Suma de Base Imponible sin Inv. Sujeto Pasivo
+Contraparte Suma de Cuota sin Inv. Sujeto Pasivo
+Contraparte Suma de Cuota Recargo de Equivalencia sin Inv. Sujeto Pasivo
+Contraparte Importe Total
+Nro. Factura Emisor Final
+Situación Inmueble* 1
+Referencia Catastral 1
+Situación Inmueble* 2
+Referencia Catastral 2
+Situación Inmueble* 3
+Referencia Catastral 3
+Situación Inmueble* 4
+Referencia Catastral 4
+Situación Inmueble* 5
+Referencia Catastral 5
+Situación Inmueble* 6
+Referencia Catastral 6
+Situación Inmueble* 7
+Referencia Catastral 7
+Situación Inmueble* 8
+Referencia Catastral 8
+Situación Inmueble* 9
+Referencia Catastral 9
+Situación Inmueble* 10
+Referencia Catastral 10
+Situación Inmueble* 11
+Referencia Catastral 11
+Situación Inmueble* 12
+Referencia Catastral 12
+Situación Inmueble* 13
+Referencia Catastral 13
+Situación Inmueble* 14
+Referencia Catastral 14
+Situación Inmueble* 15
+Referencia Catastral 15
+Inmuebles Adicionales
+Referencia Externa
+Factura Simplificada Artículo 7,2 Y 7,3 RD 1619/2012
+Nif Entidad Sucedida
+Apellidos y Nombre o Razón Social Entidad Sucedida
+Registro Previo GGEE o REDEME o Competencia
+Macrodato
+Facturación Disp. Adicional tercera y sexta RD 1619/2012 y del Mercado Organizado del Gas.
+Factura sin Identificación destinatario artículo 6,1,d RD 1619/2012
+Devolución IVA viajeros
+Hidrocarburos extraidos de depósito

@@ -1,0 +1,139 @@
+"""Configuración de la aplicación (%APPDATA%\\ControlSII\\config.json) y estructura de la carpeta de datos."""
+import csv
+import json
+import os
+import re
+
+DIR_APP = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'ControlSII')
+DIR_TRABAJO = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'trabajo')
+
+# Subcarpetas de la carpeta de datos que elige el usuario
+SUB_DESCARGAS = '1. Descargas AEAT'
+SUB_LIBROS = '2. Libros contables'
+SUB_INFORMES = '3. Informes'
+CONSOLIDADO = '00. CONSOLIDADO'
+CAB_SOCIEDADES = ['NIF', 'Sociedad', 'Carpeta', 'Rec_Cerrado_Hasta', 'Rec_A_Repetir', 'Rec_Fecha_Descarga',
+                  'Emi_Cerrado_Hasta', 'Emi_A_Repetir', 'Emi_Fecha_Descarga']
+
+DESDE_SII = '2017-07'  # inicio del SII
+
+
+def ruta_config():
+    return os.environ.get('SII_CONFIG') or os.path.join(DIR_APP, 'config.json')
+
+
+def existe():
+    return os.path.isfile(ruta_config())
+
+
+def nueva():
+    return {
+        'version': 1,
+        'grupo': 'Mis sociedades',
+        'carpeta_datos': '',
+        'desde': DESDE_SII,
+        'sociedades': [],
+        'rutas': {'descargas_aeat': '', 'libros_contables': '', 'informes': '', 'logs': 'logs'},
+        'programacion': {'frecuencia': 'manual'},
+        'revisar_meses': 1,
+        'revision_profunda_meses': 12,
+        'meses_proveedores': 12,
+        'espera_certificados_min': 0,
+        'certificados': {'patrones_subject': ['VATES-{nif}', r'\(R:\s*{nif}\)']},
+    }
+
+
+def cargar():
+    if not existe():
+        return None
+    with open(ruta_config(), encoding='utf-8-sig') as f:
+        cfg = json.load(f)
+    base = nueva()
+    for k, v in base.items():
+        cfg.setdefault(k, v)
+    return cfg
+
+
+def guardar(cfg):
+    os.makedirs(os.path.dirname(ruta_config()), exist_ok=True)
+    tmp = ruta_config() + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, ruta_config())
+
+
+def es_carpeta_descargas(ruta):
+    """True si la carpeta ya es una carpeta de descargas del SII (tiene 00. CONSOLIDADO/SII_Sociedades.csv)."""
+    return any(os.path.isfile(os.path.join(ruta, c, 'SII_Sociedades.csv')) for c in (CONSOLIDADO, 'CONSOLIDADO'))
+
+
+def preparar_carpeta(carpeta):
+    """Crea las subcarpetas de la carpeta de datos y devuelve el diccionario de rutas.
+    Si la carpeta elegida ya contiene descargas del SII (de una instalación anterior), se usa tal cual."""
+    carpeta = os.path.abspath(carpeta)
+    if es_carpeta_descargas(carpeta):
+        descargas = carpeta
+        raiz = os.path.dirname(carpeta)
+    else:
+        descargas = os.path.join(carpeta, SUB_DESCARGAS)
+        raiz = carpeta
+    rutas = {
+        'descargas_aeat': descargas,
+        'libros_contables': os.path.join(raiz, SUB_LIBROS),
+        'informes': os.path.join(raiz, SUB_INFORMES),
+        'logs': 'logs',
+    }
+    for r in (descargas, rutas['libros_contables'], rutas['informes']):
+        os.makedirs(r, exist_ok=True)
+    if not es_carpeta_descargas(descargas):
+        os.makedirs(os.path.join(descargas, CONSOLIDADO), exist_ok=True)
+    return raiz, rutas
+
+
+def nombre_carpeta(i, nombre):
+    """Nombre de carpeta para una sociedad: '01. EMPRESA A' (sin caracteres que Windows no admite)."""
+    limpio = re.sub(r'[\\/:*?"<>|]+', ' ', nombre or '').strip(' .')
+    limpio = re.sub(r'\s+', ' ', limpio)[:60] or 'SOCIEDAD'
+    return '%02d. %s' % (i, limpio)
+
+
+def sincronizar_sociedades(cfg):
+    """Escribe 00. CONSOLIDADO/SII_Sociedades.csv con las sociedades de la configuración, conservando
+    lo que el motor de descarga ya había apuntado de cada una (meses cerrados, fechas…)."""
+    descargas = cfg['rutas']['descargas_aeat']
+    cd = CONSOLIDADO if os.path.isdir(os.path.join(descargas, CONSOLIDADO)) or not os.path.isdir(
+        os.path.join(descargas, 'CONSOLIDADO')) else 'CONSOLIDADO'
+    ruta = os.path.join(descargas, cd, 'SII_Sociedades.csv')
+    cab, previas = CAB_SOCIEDADES, {}
+    if os.path.isfile(ruta):
+        with open(ruta, encoding='utf-8-sig', newline='') as f:
+            filas = list(csv.reader(f, delimiter=';'))
+        if filas:
+            cab = filas[0]
+            previas = {r[0].upper(): r for r in filas[1:] if r}
+    salida = []
+    for s in cfg['sociedades']:
+        r = previas.get(s['nif'], [s['nif'], s['nombre'], s['carpeta']] + [''] * (len(cab) - 3))
+        r = (r + [''] * len(cab))[:len(cab)]
+        r[0], r[1], r[2] = s['nif'], s['nombre'], s['carpeta']
+        salida.append(r)
+        os.makedirs(os.path.join(descargas, s['carpeta']), exist_ok=True)
+        if cfg['rutas'].get('libros_contables'):
+            os.makedirs(os.path.join(cfg['rutas']['libros_contables'], s['carpeta']), exist_ok=True)
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f, delimiter=';', lineterminator='\r\n')
+        w.writerow(cab)
+        w.writerows(salida)
+    return ruta
+
+
+def sociedades_existentes(descargas):
+    """Sociedades que ya hay en una carpeta de descargas (para reutilizar una instalación anterior)."""
+    for cd in (CONSOLIDADO, 'CONSOLIDADO'):
+        ruta = os.path.join(descargas, cd, 'SII_Sociedades.csv')
+        if os.path.isfile(ruta):
+            with open(ruta, encoding='utf-8-sig', newline='') as f:
+                filas = list(csv.reader(f, delimiter=';'))
+            return [{'nif': r[0].upper(), 'nombre': r[1], 'carpeta': r[2]} for r in filas[1:] if len(r) >= 3 and r[0]]
+    return []

@@ -1,0 +1,224 @@
+Nº Serie + Nº Factura
+Ejercicio
+Periodo
+Fecha Registro Contable
+NIF Emisor
+Nombre o Razón Social Factura Emisor
+Cuota Deducible
+(NO ISP) Tipo Impositivo 1
+(NO ISP) Base Imponible 1
+(NO ISP) Cuota Soportada 1
+(NO ISP) Tipo de Recargo de Equivalencia 1
+(NO ISP) Cuota Recargo Equivalencia 1
+(NO ISP) Porcentaje Compensacion REAGYP(%) 1
+(NO ISP) Importe Compensacion REAGYP 1
+(NO ISP) Bien Inversión 1
+(NO ISP) Tipo Impositivo 2
+(NO ISP) Base Imponible 2
+(NO ISP) Cuota Soportada 2
+(NO ISP) Tipo de Recargo de Equivalencia 2
+(NO ISP) Cuota Recargo Equivalencia 2
+(NO ISP) Porcentaje Compensacion REAGYP(%) 2
+(NO ISP) Importe Compensacion REAGYP 2
+(NO ISP) Bien Inversión 2
+(NO ISP) Tipo Impositivo 3
+(NO ISP) Base Imponible 3
+(NO ISP) Cuota Soportada 3
+(NO ISP) Tipo de Recargo de Equivalencia 3
+(NO ISP) Cuota Recargo Equivalencia 3
+(NO ISP) Porcentaje Compensacion REAGYP(%) 3
+(NO ISP) Importe Compensacion REAGYP 3
+(NO ISP) Bien Inversión 3
+(NO ISP) Tipo Impositivo 4
+(NO ISP) Base Imponible 4
+(NO ISP) Cuota Soportada 4
+(NO ISP) Tipo de Recargo de Equivalencia 4
+(NO ISP) Cuota Recargo Equivalencia 4
+(NO ISP) Porcentaje Compensacion REAGYP(%) 4
+(NO ISP) Importe Compensacion REAGYP 4
+(NO ISP) Bien Inversión 4
+(NO ISP) Tipo Impositivo 5
+(NO ISP) Base Imponible 5
+(NO ISP) Cuota Soportada 5
+(NO ISP) Tipo de Recargo de Equivalencia 5
+(NO ISP) Cuota Recargo Equivalencia 5
+(NO ISP) Porcentaje Compensacion REAGYP(%) 5
+(NO ISP) Importe Compensacion REAGYP 5
+(NO ISP) Bien Inversión 5
+(NO ISP) Tipo Impositivo 6
+(NO ISP) Base Imponible 6
+(NO ISP) Cuota Soportada 6
+(NO ISP) Tipo de Recargo de Equivalencia 6
+(NO ISP) Cuota Recargo Equivalencia 6
+(NO ISP) Porcentaje Compensacion REAGYP(%) 6
+(NO ISP) Importe Compensacion REAGYP 6
+(NO ISP) Bien Inversión 6
+(NO ISP) Tipo Impositivo 7
+(NO ISP) Base Imponible 7
+(NO ISP) Cuota Soportada 7
+(NO ISP) Tipo de Recargo de Equivalencia 7
+(NO ISP) Cuota Recargo Equivalencia 7
+(NO ISP) Porcentaje Compensacion REAGYP(%) 7
+(NO ISP) Importe Compensacion REAGYP 7
+(NO ISP) Bien Inversión 7
+(NO ISP) Tipo Impositivo 8
+(NO ISP) Base Imponible 8
+(NO ISP) Cuota Soportada 8
+(NO ISP) Tipo de Recargo de Equivalencia 8
+(NO ISP) Cuota Recargo Equivalencia 8
+(NO ISP) Porcentaje Compensacion REAGYP(%) 8
+(NO ISP) Importe Compensacion REAGYP 8
+(NO ISP) Bien Inversión 8
+(NO ISP) Tipo Impositivo 9
+(NO ISP) Base Imponible 9
+(NO ISP) Cuota Soportada 9
+(NO ISP) Tipo de Recargo de Equivalencia 9
+(NO ISP) Cuota Recargo Equivalencia 9
+(NO ISP) Porcentaje Compensacion REAGYP(%) 9
+(NO ISP) Importe Compensacion REAGYP 9
+(NO ISP) Bien Inversión 9
+(NO ISP) Tipo Impositivo 10
+(NO ISP) Base Imponible 10
+(NO ISP) Cuota Soportada 10
+(NO ISP) Tipo de Recargo de Equivalencia 10
+(NO ISP) Cuota Recargo Equivalencia 10
+(NO ISP) Porcentaje Compensacion REAGYP(%) 10
+(NO ISP) Importe Compensacion REAGYP 10
+(NO ISP) Bien Inversión 10
+(NO ISP) Tipo Impositivo 11
+(NO ISP) Base Imponible 11
+(NO ISP) Cuota Soportada 11
+(NO ISP) Tipo de Recargo de Equivalencia 11
+(NO ISP) Cuota Recargo Equivalencia 11
+(NO ISP) Porcentaje Compensacion REAGYP(%) 11
+(NO ISP) Importe Compensacion REAGYP 11
+(NO ISP) Bien Inversión 11
+(NO ISP) Tipo Impositivo 12
+(NO ISP) Base Imponible 12
+(NO ISP) Cuota Soportada 12
+(NO ISP) Tipo de Recargo de Equivalencia 12
+(NO ISP) Cuota Recargo Equivalencia 12
+(NO ISP) Porcentaje Compensacion REAGYP(%) 12
+(NO ISP) Importe Compensacion REAGYP 12
+(NO ISP) Bien Inversión 12
+(ISP) Tipo Impositivo(%) 1
+(ISP) Base Imponible 1
+(ISP) Cuota Soportada 1
+(ISP) Tipo Recargo Equivalencia(%) 1
+(ISP) Cuota Recargo Equivalencia 1
+(ISP) Bien Inversión 1
+(ISP) Tipo Impositivo(%) 2
+(ISP) Base Imponible 2
+(ISP) Cuota Soportada 2
+(ISP) Tipo Recargo Equivalencia(%) 2
+(ISP) Cuota Recargo Equivalencia 2
+(ISP) Bien Inversión 2
+(ISP) Tipo Impositivo(%) 3
+(ISP) Base Imponible 3
+(ISP) Cuota Soportada 3
+(ISP) Tipo Recargo Equivalencia(%) 3
+(ISP) Cuota Recargo Equivalencia 3
+(ISP) Bien Inversión 3
+(ISP) Tipo Impositivo(%) 4
+(ISP) Base Imponible 4
+(ISP) Cuota Soportada 4
+(ISP) Tipo Recargo Equivalencia(%) 4
+(ISP) Cuota Recargo Equivalencia 4
+(ISP) Bien Inversión 4
+(ISP) Tipo Impositivo(%) 5
+(ISP) Base Imponible 5
+(ISP) Cuota Soportada 5
+(ISP) Tipo Recargo Equivalencia(%) 5
+(ISP) Cuota Recargo Equivalencia 5
+(ISP) Bien Inversión 5
+(ISP) Tipo Impositivo(%) 6
+(ISP) Base Imponible 6
+(ISP) Cuota Soportada 6
+(ISP) Tipo Recargo Equivalencia(%) 6
+(ISP) Cuota Recargo Equivalencia 6
+(ISP) Bien Inversión 6
+(ISP) Tipo Impositivo(%) 7
+(ISP) Base Imponible 7
+(ISP) Cuota Soportada 7
+(ISP) Tipo Recargo Equivalencia(%) 7
+(ISP) Cuota Recargo Equivalencia 7
+(ISP) Bien Inversión 7
+(ISP) Tipo Impositivo(%) 8
+(ISP) Base Imponible 8
+(ISP) Cuota Soportada 8
+(ISP) Tipo Recargo Equivalencia(%) 8
+(ISP) Cuota Recargo Equivalencia 8
+(ISP) Bien Inversión 8
+(ISP) Tipo Impositivo(%) 9
+(ISP) Base Imponible 9
+(ISP) Cuota Soportada 9
+(ISP) Tipo Recargo Equivalencia(%) 9
+(ISP) Cuota Recargo Equivalencia 9
+(ISP) Bien Inversión 9
+(ISP) Tipo Impositivo(%) 10
+(ISP) Base Imponible 10
+(ISP) Cuota Soportada 10
+(ISP) Tipo Recargo Equivalencia(%) 10
+(ISP) Cuota Recargo Equivalencia 10
+(ISP) Bien Inversión 10
+(ISP) Tipo Impositivo(%) 11
+(ISP) Base Imponible 11
+(ISP) Cuota Soportada 11
+(ISP) Tipo Recargo Equivalencia(%) 11
+(ISP) Cuota Recargo Equivalencia 11
+(ISP) Bien Inversión 11
+(ISP) Tipo Impositivo(%) 12
+(ISP) Base Imponible 12
+(ISP) Cuota Soportada 12
+(ISP) Tipo Recargo Equivalencia(%) 12
+(ISP) Cuota Recargo Equivalencia 12
+(ISP) Bien Inversión 12
+Estado
+Estado Cuadre
+Fecha Expedición
+Código País Emisor
+Tipo de Identificación Emisor
+Identificador Emisor
+NIF Titular
+NIF Presentador
+Importe Total
+Fecha Presentación
+Fecha Última Modificación
+Factura Modificada
+NIF Representante Certificado
+NIF Representante Legal
+Nombre o Razón Social Titular
+Nro. Factura Emisor Final
+Tipo de factura
+Tipo de Factura Rectificativa
+Agrupadas
+Rectificadas
+Base Rectificada
+Cuota Rectificada
+Cuota Recargo Rectificada
+Fecha Operacion
+Clave de Régimen Especial
+Clave de Régimen Especial Adicional 1
+Clave de Régimen Especial Adicional 2
+Número Registro Acuerdo Facturación
+Base Imponible a Coste
+Descripción Operación
+Datos Pagos
+Código Seguro de Verificación
+Código Error
+Descripción Código Error
+Fecha Cuadre
+Contraparte Suma de Base Imponible con Inv. Sujeto Pasivo
+Contraparte Suma de Base Imponible sin Inv. Sujeto Pasivo
+Contraparte Suma de Cuota sin Inv. Sujeto Pasivo
+Contraparte Suma de Cuota Recargo de Equivalencia sin Inv. Sujeto Pasivo
+Contraparte Importe Total
+Referencia Externa
+Factura Simplificada Artículo 7,2 Y 7,3 RD 1619/2012
+Apellidos y Nombre o Razón Social Entidad Sucedida
+Nif Entidad Sucedida
+Registro Previo GGEE o REDEME o Competencia
+Macrodato
+Factura a deducir en periodo posterior
+Ejercicio de deducción
+Periodo de deducción
