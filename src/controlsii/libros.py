@@ -290,6 +290,9 @@ class Formato:
         perfil = cargar_perfiles().get(self.firma)
         self.conocido = perfil is not None
         self.mapa_libro = (perfil or {}).get('valores_libro', {})
+        self.mapa_sociedad = (perfil or {}).get('valores_sociedad', {})  # valor normalizado -> NIF o '-'
+        self.soc_por_valor = None
+        self.signos = dict((perfil or {}).get('signos', {}))  # {'E': 1 | -1, 'R': 1 | -1}
         if perfil:
             idx = {norm_txt(c): i for i, c in enumerate(self.cabecera)}
             self.columnas = {}
@@ -335,6 +338,52 @@ class Formato:
         if not any(k in self.columnas for k in FECHAS):
             f.append('fecha')
         return f
+
+    def asignar_sociedades(self, sociedades):
+        """Valores de la columna «Sociedad» -> NIF de una sociedad configurada, '-' (no es nuestra) o None (no se sabe).
+        Devuelve {valor: (destino, nº de filas, automático)}."""
+        i = self.columnas.get('sociedad')
+        if i is None:
+            return {}
+        cuenta = defaultdict(int)
+        for f in self.filas:
+            v = str(f[i]).strip() if i < len(f) and f[i] not in (None, '') else ''
+            if v and norm_txt(v) not in ('total', 'totales'):
+                cuenta[v] += 1
+        nifs = {s['nif'] for s in sociedades}
+        out = {}
+        for v, n in cuenta.items():
+            guardado = self.mapa_sociedad.get(norm_txt(v))
+            if guardado and (guardado == '-' or guardado in nifs):
+                out[v] = (guardado, n, False)
+            else:
+                out[v] = (sociedad_probable(v, sociedades), n, True)
+        self.soc_por_valor = {v: d for v, (d, _, _) in out.items()}
+        return out
+
+    def signo(self, lb, libro):
+        """1 o -1: cómo vienen las facturas de ese libro en el fichero (mayoría de líneas, de todas las sociedades)."""
+        if lb in self.signos:
+            return self.signos[lb]
+        i_total = self.columnas.get('total')
+        pos = neg = 0
+        for f in self.filas:
+            if libro == 'columna':
+                v = self.columnas['libro']
+                if v >= len(f) or libro_de_valor(self, f[v]) != lb:
+                    continue
+            elif libro != lb:
+                continue
+            ids = i_total if i_total is not None else self.columnas.get('base')
+            ids = ids if isinstance(ids, list) else [ids]
+            t = sum(importe(f[x]) or 0 for x in ids if x is not None and x < len(f))
+            if abs(t) > TOL:
+                pos += t > 0
+                neg += t < 0
+        s = -1 if neg > pos * 1.5 else 1
+        if pos + neg >= 20:
+            self.signos[lb] = s  # con suficientes líneas, se recuerda para los demás ficheros del mismo formato
+        return s
 
     def valores_libro(self):
         """Valores distintos de la columna «libro» con su libro: {valor: 'E' | 'R' | '-' | None (no se sabe)}."""
@@ -393,11 +442,53 @@ class Formato:
             perfil['libro'] = libro
         if self.mapa_libro:
             perfil['valores_libro'] = self.mapa_libro
+        if self.mapa_sociedad:
+            perfil['valores_sociedad'] = self.mapa_sociedad
+        if self.signos:
+            perfil['signos'] = self.signos
         guardar_perfil(self.firma, perfil)
 
 
 def _nombre_clave(t):
     return ' '.join(w for w in norm_txt(t).split() if w not in FORMAS_JURIDICAS)
+
+
+VACIAS = {'de', 'del', 'la', 'las', 'los', 'el', 'y', 'e'}
+ABREVIATURAS = [(r'\bc e\b', 'compania energetica'), (r'\bcia\b', 'compania'), (r'\bcomp\b', 'compania'),
+                (r'\bsdad\b', 'sociedad'), (r'\bhnos\b', 'hermanos')]
+
+
+def _palabras(t):
+    t = norm_txt(t)
+    for a, b in ABREVIATURAS:
+        t = re.sub(a, b, t)
+    out = set()
+    for w in t.split():
+        if w in FORMAS_JURIDICAS or w in VACIAS:
+            continue
+        out.add(w[:-1] if len(w) > 4 and w.endswith('s') else w)
+    return out
+
+
+def parecido_nombre(a, b):
+    """0..1: palabras en común entre dos nombres de sociedad (sin forma jurídica, abreviaturas ni plurales)."""
+    pa, pb = _palabras(a), _palabras(b)
+    if not pa or not pb:
+        return 0.0
+    return len(pa & pb) / len(pa | pb)
+
+
+def sociedad_probable(valor, sociedades):
+    """NIF de la sociedad a la que se refiere el valor (NIF o nombre), o None si no está claro."""
+    if valor in (None, ''):
+        return None
+    for s in sociedades:
+        if es_de_sociedad(valor, s):
+            return s['nif']
+    notas = sorted(((parecido_nombre(valor, s.get('nombre', '')), s['nif']) for s in sociedades), reverse=True)
+    if notas and notas[0][0] >= 0.6 and (len(notas) == 1 or notas[0][0] - notas[1][0] >= 0.2):
+        return notas[0][1]
+    return None
 
 
 def es_de_sociedad(valor, sociedad):
@@ -457,9 +548,15 @@ def extraer(fmt, libro, sociedad):
             continue
         if norm_txt(numero) in ('total', 'totales', 'suma', 'subtotal'):
             continue
-        if 'sociedad' in col and not es_de_sociedad(g(f, 'sociedad'), sociedad):
-            otras += 1
-            continue
+        if 'sociedad' in col:
+            v = g(f, 'sociedad')
+            if fmt.soc_por_valor is not None:
+                propia = fmt.soc_por_valor.get(str(v).strip() if v is not None else '') == nif_titular
+            else:
+                propia = es_de_sociedad(v, sociedad)
+            if not propia:
+                otras += 1
+                continue
         lb = libro if libro in ('E', 'R') else libro_de_valor(fmt, g(f, 'libro'))
         if lb == '-':
             ignoradas += 1
@@ -503,16 +600,16 @@ def extraer(fmt, libro, sociedad):
                          'fecha_real': ls[0]['fecha_real'],
                          'base': base, 'cuota': cuota, 'total': total, 'lineas': len(ls),
                          'origen': '%s (fila %d)' % (os.path.basename(fmt.ruta), ls[0]['fila'])})
-    # signo: hay programas que dan las compras (o las ventas) en negativo; las facturas normales deben ser positivas
+    # signo: hay programas que dan las compras (o las ventas) en negativo. Se decide con el fichero entero
+    # (todas las sociedades y meses), no con las pocas facturas de una sociedad, y se guarda en el formato.
     for lb in ('E', 'R'):
-        fs = [x for x in facturas if x['libro'] == lb and abs(x['total']) > TOL]
-        neg = sum(1 for x in fs if x['total'] < 0)
-        if len(fs) >= 3 and neg > len(fs) * 0.6:
+        if fmt.signo(lb, libro) < 0:
             for x in facturas:
                 if x['libro'] == lb:
                     x['base'], x['cuota'], x['total'] = -x['base'], -x['cuota'], -x['total']
-            avisos.append('Las %s venían en negativo: se ha cambiado el signo para compararlas con el SII.' % (
-                'emitidas' if lb == 'E' else 'recibidas'))
+            if any(x['libro'] == lb for x in facturas):
+                avisos.append('Las %s vienen en negativo: se ha cambiado el signo para compararlas con el SII.' % (
+                    'emitidas' if lb == 'E' else 'recibidas'))
     if otras and not facturas:
         avisos.append('Ninguna fila es de %s (%d de otras sociedades).' % (sociedad.get('nombre') or nif_titular, otras))
     return facturas, avisos

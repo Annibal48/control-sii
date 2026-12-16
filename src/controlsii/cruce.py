@@ -192,6 +192,10 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
             auto = abs(f['cuota']) <= TOL and abs(s['cuota']) > TOL and abs(dt - dc) <= TOL
             if auto:
                 nota = (nota + '. ' if nota else '') + 'IVA autoliquidado: en el SII consta cuota %.2f' % s['cuota']
+            reagyp = _fl(s.get('Compensacion_REAGYP'))
+            if abs(dc) > TOL and reagyp and abs(reagyp - f['cuota']) <= TOL:
+                auto = True  # régimen especial agrario: en el SII va como compensación, no como cuota
+                nota = (nota + '. ' if nota else '') + 'Compensación REAGYP de %.2f (en el SII no es cuota)' % reagyp
             if not auto and abs(dc) > TOL:
                 difs.append('cuota SII %.2f / contabilidad %.2f' % (s['cuota'], f['cuota']))
             if not auto and abs(dt) > TOL:
@@ -234,7 +238,7 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
     solo_sii = []
     for r in emi + rec:
         cub = cobertura.get((r['NIF_Titular'], r['libro']))
-        if cub and r['periodo'] in cub and not r['usada'] and not r['anulada']:
+        if cub and r['periodo'] in cub and not r['usada'] and not r['anulada'] and (abs(r['total']) > TOL or abs(r['cuota']) > TOL):
             solo_sii.append(r)
     return res, solo_sii, cobertura
 

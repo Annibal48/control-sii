@@ -66,6 +66,39 @@ def _preguntar_valores_libro(fmt):
         fmt.mapa_libro[L.norm_txt(v)] = 'ER-'[k]
 
 
+def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
+    """Relaciona los valores de la columna «Sociedad» con las sociedades configuradas. Devuelve avisos."""
+    asig = fmt.asignar_sociedades(sociedades)
+    if not asig:
+        return []
+    nom = {s['nif']: s['nombre'] for s in sociedades}
+    dudosos = [v for v, (d, _, auto) in asig.items() if d is None]
+    if interactivo and (siempre or dudosos):
+        ui.texto()
+        ui.texto('Columna «%s»: ¿de qué sociedad es cada valor?' % fmt.cabecera[fmt.columnas['sociedad']])
+        ui.tabla(['', 'En el fichero', 'Filas', 'Sociedad'],
+                 [[i + 1, v, n, nom.get(d, '[dim]no es de mis sociedades[/]' if d == '-' else '[red]¿?[/]')]
+                  for i, (v, (d, n, _)) in enumerate(asig.items())], justificar={2: 'right'})
+        valores = list(asig)
+        if dudosos or not ui.si_no('¿Es correcto?', True):
+            opciones = [s['nombre'] for s in sociedades] + ['No es de ninguna de mis sociedades']
+            cambiar = [v for v in valores if asig[v][0] is None]
+            if not dudosos or ui.si_no('¿Quieres revisar también los que ya tienen sociedad?', False):
+                cambiar = valores
+            for v in cambiar:
+                d = asig[v][0]
+                defecto = next((i + 1 for i, s in enumerate(sociedades) if s['nif'] == d), len(opciones))
+                k = ui.elegir('«%s» es…' % v, opciones, defecto)
+                fmt.mapa_sociedad[L.norm_txt(v)] = sociedades[k]['nif'] if k < len(sociedades) else '-'
+        for v, (d, _, _) in asig.items():
+            fmt.mapa_sociedad.setdefault(L.norm_txt(v), d or '-')
+        fmt.guardar()
+        asig = fmt.asignar_sociedades(sociedades)
+    sin = [(v, n) for v, (d, n, _) in asig.items() if d is None]
+    return ['%d fila(s) de «%s»: no sé de qué sociedad son y no se han leído (compara desde el menú para indicarlo).'
+            % (n, v) for v, n in sin]
+
+
 def preparar_fichero(ruta, interactivo):
     """Analiza un fichero. Devuelve (Formato, libro) o (None, motivo)."""
     try:
@@ -131,7 +164,7 @@ def ejecutar(cfg, programada=False, hoy=None):
         if interactivo and os.path.isdir(raiz_libros) and ui.si_no('¿Abro la carpeta?', True):
             os.startfile(raiz_libros)
         return 0
-    con_rec, vistos = set(), set()
+    con_rec, vistos, confirmados = set(), set(), set()
     for s, ruta in ficheros:
         fmt, libro = preparar_fichero(ruta, interactivo)
         nombre = os.path.relpath(ruta, raiz_libros)
@@ -140,6 +173,15 @@ def ejecutar(cfg, programada=False, hoy=None):
             leidos.append({'nif': s['nif'] if s else '', 'fichero': nombre, 'libro': '', 'facturas': 0,
                            'formato': 'no leído', 'avisos': [libro]})
             continue
+        avisos_soc = []
+        if 'sociedad' in fmt.columnas:
+            nuevo = ruta not in confirmados and not fmt.mapa_sociedad
+            avisos_soc = _confirmar_sociedades(fmt, sociedades, interactivo, siempre=nuevo)
+            confirmados.add(ruta)
+            for a in avisos_soc:
+                if a not in vistos:
+                    ui.aviso('%s: %s' % (nombre, a))
+                    vistos.add(a)
         if s is not None:
             destino = [s]
         elif 'sociedad' in fmt.columnas:
