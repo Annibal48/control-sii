@@ -195,7 +195,7 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
            for f in ficheros], [28, 40, 12, 10, 16, 80], {3: FMT_NUM},
           nota='Ficheros de la carpeta de libros contables y cómo se han leído.', unidades=uds, rotulo='Libros leídos')
     ws = wb.create_sheet('Léeme')
-    _titulo(ws, 'Cómo leer este informe', 'Control SII · https://github.com/Annibal48/control-sii', uds)
+    _titulo(ws, 'Cómo leer este informe', 'Control SII · https://github.com/alvarovillasclaras/control-sii', uds)
     textos = [
         'Correctas: la factura de la contabilidad está en el SII con los mismos importes (tolerancia 0,02 €).',
         'Importe distinto: está en el SII, pero la cuota o el total no coinciden.',

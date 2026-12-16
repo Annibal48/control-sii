@@ -1,6 +1,6 @@
 # Control SII
 
-[![Tests](https://github.com/Annibal48/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/Annibal48/control-sii/actions/workflows/tests.yml)
+[![Tests](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml)
 
 **Descarga automáticamente de Hacienda los libros del SII de tus sociedades**, para que tengas siempre a mano lo que la AEAT tiene registrado de cada una:
 
@@ -21,7 +21,7 @@ Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Ex
 2. Copia esta línea, pégala en la ventana azul (clic derecho) y pulsa Intro:
 
 ```powershell
-irm https://github.com/Annibal48/control-sii/releases/latest/download/instalar.ps1 | iex
+irm https://github.com/alvarovillasclaras/control-sii/releases/latest/download/instalar.ps1 | iex
 ```
 
 3. Responde a las preguntas. El instalador:
@@ -31,7 +31,7 @@ irm https://github.com/Annibal48/control-sii/releases/latest/download/instalar.p
    - busca los **certificados** de tus sociedades instalados en el ordenador y te deja elegir cuáles descargar;
    - te pregunta **cada cuánto** quieres que se descargue solo.
 
-> ¿Prefieres no pegar comandos? Descarga el ZIP de la [última versión](https://github.com/Annibal48/control-sii/releases/latest), descomprímelo y haz doble clic en `instalar.bat`.
+> ¿Prefieres no pegar comandos? Descarga el ZIP de la [última versión](https://github.com/alvarovillasclaras/control-sii/releases/latest), descomprímelo y haz doble clic en `instalar.bat`.
 
 ## Qué necesitas
 

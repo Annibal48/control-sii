@@ -10,7 +10,7 @@ from rich.text import Text
 from controlsii import config as C
 from controlsii import ui
 
-GUIA = 'https://github.com/Annibal48/control-sii#readme'
+GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
 
 
 def _rutas(cfg):

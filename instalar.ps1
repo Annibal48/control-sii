@@ -1,6 +1,6 @@
 # Instalador de Control SII.
 #
-#   irm https://github.com/Annibal48/control-sii/releases/latest/download/instalar.ps1 | iex
+#   irm https://github.com/alvarovillasclaras/control-sii/releases/latest/download/instalar.ps1 | iex
 #
 # Que hace (pregunta antes de instalar nada; no necesita permisos de administrador):
 #   1. Instala uv (gestor de Python de Astral) en tu perfil de usuario, si no lo tienes.
@@ -16,7 +16,7 @@
 # 'Continue' y no 'Stop': en PowerShell 5.1, con 'Stop', cualquier aviso que un programa escriba en stderr
 # (uv lo hace) cortaria la instalacion. Los errores se comprueban uno a uno con $LASTEXITCODE.
 $ErrorActionPreference = 'Continue'
-$Repo = 'Annibal48/control-sii'
+$Repo = 'alvarovillasclaras/control-sii'
 $PythonVersion = '3.12'
 
 function Write-Titulo([string]$t) { Write-Host ''; Write-Host "  $t" -ForegroundColor Cyan; Write-Host ('  ' + ('-' * $t.Length)) -ForegroundColor DarkCyan }

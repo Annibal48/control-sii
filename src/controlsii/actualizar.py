@@ -8,7 +8,7 @@ import urllib.request
 from controlsii import __version__
 from controlsii import ui
 
-REPO = 'Annibal48/control-sii'
+REPO = 'alvarovillasclaras/control-sii'
 API = 'https://api.github.com/repos/%s/releases/latest' % REPO
 INSTALADOR = 'https://github.com/%s/releases/latest/download/instalar.ps1' % REPO
 
