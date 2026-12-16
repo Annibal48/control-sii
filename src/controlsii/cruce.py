@@ -51,26 +51,10 @@ def _fl(s):
         return 0.0
 
 
-def _pascua(y):
-    a, b, c = y % 19, y // 100, y % 100
-    d, e = divmod(b, 4)
-    f = (b + 8) // 25
-    g = (b - f + 1) // 3
-    h = (19 * a + b - d - g + 15) % 30
-    i, k = divmod(c, 4)
-    l = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    mes, dia = divmod(h + l - 7 * m + 114, 31)
-    return date(y, mes, dia + 1)
-
-
 def festivos_nacionales(anios):
-    """Fiestas nacionales comunes a toda España (las autonómicas y locales no se tienen en cuenta)."""
-    fs = set()
-    for y in anios:
-        fs |= {date(y, 1, 1), date(y, 1, 6), date(y, 5, 1), date(y, 8, 15), date(y, 10, 12), date(y, 11, 1),
-               date(y, 12, 6), date(y, 12, 8), date(y, 12, 25), _pascua(y) - timedelta(days=2)}
-    return fs
+    """Fiestas nacionales (calculadas) más las adicionales del usuario (festivos_adicionales.txt)."""
+    from sii_comun import festivos
+    return festivos(anios)
 
 
 def dias_habiles(d1, d2, festivos):

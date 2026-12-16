@@ -153,6 +153,43 @@ def periodo_inicio(ej, per):
 
 
 # ---------- festivos y días hábiles ----------
+def pascua(y):
+    """Domingo de Pascua (algoritmo de Meeus/Jones/Butcher, calendario gregoriano)."""
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    mes, dia = divmod(h + l - 7 * m + 114, 31)
+    return date(y, mes, dia + 1)
+
+
+FIESTAS_FIJAS = ((1, 1), (1, 6), (5, 1), (8, 15), (10, 12), (11, 1), (12, 6), (12, 8), (12, 25))
+
+
+def festivos_nacionales(anios):
+    """Fiestas comunes a toda España: las nueve de fecha fija y el Viernes Santo.
+    No incluye las autonómicas ni las locales (se pueden añadir en festivos_adicionales.txt, ver festivos())."""
+    fs = set()
+    for y in anios:
+        fs.update(date(y, m, d) for m, d in FIESTAS_FIJAS)
+        fs.add(pascua(y) - timedelta(days=2))
+    return fs
+
+
+def ruta_festivos_adicionales():
+    return os.path.join(os.path.dirname(ruta_config()), 'festivos_adicionales.txt')
+
+
+def festivos(anios):
+    """Fiestas nacionales calculadas más las autonómicas o locales que el usuario haya puesto en
+    festivos_adicionales.txt, junto a config.json (se conserva al actualizar el programa)."""
+    return festivos_nacionales(anios) | cargar_festivos(ruta_festivos_adicionales())
+
+
 def cargar_festivos(path):
     fs = set()
     if os.path.exists(path):

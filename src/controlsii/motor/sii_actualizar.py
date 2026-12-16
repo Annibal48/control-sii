@@ -15,7 +15,7 @@ from datetime import date, datetime
 from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, periodo_inicio, cargar_festivos,
+from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, periodo_inicio, cargar_festivos, festivos,
                        leer_zip_aeat, norm_cab, LIBRO_R, LIBRO_E)
 import sii_consolidado as CONS
 import sii_excel as XL
@@ -274,13 +274,10 @@ def cmd_aplicar(args):
     informe['ficheros'].append(os.path.join(CD, 'SII_Sociedades.csv'))
 
     # libro Excel de la sociedad
-    festivos = cargar_festivos(os.path.join(ASSETS, 'festivos_nacionales.txt'))
-    falta_fest = [y for y in anios if not any(f.year == y for f in festivos)]
-    if falta_fest:
-        informe['avisos'] = ['Faltan festivos nacionales de %s en assets/festivos_nacionales.txt' % falta_fest]
+    fest = festivos(range(min(anios), max(anios) + 2) if anios else [])
     concl = leer_conclusiones(p_x, args.conclusiones)
     ctl_x = [c for c in ctl_nif]
-    wb, met, inc = XL.libro_sociedad(nombre, nif, cab_r, filas_r, cab_e, filas_e, ctl_x, festivos, concl, anios)
+    wb, met, inc = XL.libro_sociedad(nombre, nif, cab_r, filas_r, cab_e, filas_e, ctl_x, fest, concl, anios)
     wb.save(os.path.join(out, n_x))
     informe['ficheros'].append(n_x)
     descargados = {(p['libro'], p['periodo']) for p in informe['periodos']}

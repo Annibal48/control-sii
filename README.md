@@ -104,6 +104,8 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
 
 **Me salen muchas «fuera de plazo».** Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han descargado del SII (el aviso te lo indica).
 
+**¿Qué festivos cuenta para el plazo de 4 días hábiles?** Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Si quieres descontar también los de tu comunidad o tu municipio, crea `%APPDATA%\ControlSII\festivos_adicionales.txt` con una fecha por línea (`2027-02-28`). Ese fichero no se toca al actualizar.
+
 **¿Cómo lo quito?** En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-sii`. Tus descargas no se borran.
 
 ---
