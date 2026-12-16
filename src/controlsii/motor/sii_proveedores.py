@@ -3,14 +3,11 @@
 (servicio ConsultaLRFactInformadasProveedor de la AEAT) y su comparación con lo que tenemos.
 
   python sii_proveedores.py importar --base <rutas.descargas_aeat> --dir <carpeta con las respuestas XML> --nif B00000001
-  python sii_proveedores.py consulta --base <rutas.descargas_aeat> --salida consulta_proveedores.sql
 
 importar  Lee las respuestas XML que guarda sii_descargar_aeat.ps1 (una por mes y página: P_AAAA_MM_N.xml) y sustituye,
           en CONSOLIDADO/SII_Informadas_Proveedores.csv, las filas de esa sociedad y de esos meses.
-consulta  Escribe la consulta SuiteQL (CONSULTA_PROVEEDORES de netsuite_consultas.md) con los NIF de los proveedores
-          cuyas facturas no hemos encontrado en nuestro libro de recibidas, para buscarlas en NetSuite.
 
-La comparación (clasificar) la usa sii_cruce_netsuite.py.
+La comparación con el libro de recibidas de la contabilidad (clasificar) la usa cruce.py.
 """
 import argparse, glob, json, os, re, sys
 import xml.etree.ElementTree as ET
@@ -19,7 +16,7 @@ from datetime import date, datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sii_comun import leer_csv, escribir_csv, num_factura_norm
-from sii_comun import carpeta_consolidado, subsidiarias, nif_contabilizadas_agrupadas
+from sii_comun import carpeta_consolidado, nif_contabilizadas_agrupadas
 
 FICHERO = 'SII_Informadas_Proveedores.csv'
 CAB = ['NIF_Titular', 'Sociedad', 'Ejercicio_Imputacion', 'Periodo_Imputacion', 'Ejercicio_Liquidacion', 'Periodo_Liquidacion',
@@ -28,7 +25,7 @@ CAB = ['NIF_Titular', 'Sociedad', 'Ejercicio_Imputacion', 'Periodo_Imputacion', 
        'Fecha_Descarga']
 ESTADOS = {'3': 'No contrastada', '4': 'Parcialmente contrastada', '5': 'Contrastada'}
 TOL = 0.02
-# Proveedores cuyas facturas se contabilizan en NetSuite agrupadas en una nota (no se pueden casar factura a factura).
+# Proveedores cuyas facturas se contabilizan agrupadas en una nota (no se pueden casar factura a factura).
 # Lo que salga como «NO LA TENEMOS» de estos NIF no se reclama (config.json: proveedores_contabilizados_agrupados).
 NIF_CONTABILIZADAS_AGRUPADAS = nif_contabilizadas_agrupadas()
 
@@ -261,15 +258,15 @@ def pendientes_de_sii(base):
     return out
 
 
-def clasificar(base, netsuite, hoy):
-    """Compara las facturas informadas por los proveedores con nuestro libro del SII y con NetSuite.
-    netsuite: lista de dicts {nif_t, nif, num, fexp(date), total, id, origen} (facturas de compra y abonos de proveedor).
+def clasificar(base, contabilidad, hoy):
+    """Compara las facturas informadas por los proveedores con nuestro libro del SII y con la contabilidad.
+    contabilidad: lista de dicts {nif_t, nif, num, fexp(date), total, id, origen} (facturas de compra y abonos de proveedor).
     Devuelve la lista de informadas no contrastadas o parcialmente contrastadas con su resultado."""
     nuestras = cargar_nuestras_sii(base)
     en_sii = {(k[0], k[1], c['norm']) for k, cs in nuestras.items() for c in cs}
     ns_ix = defaultdict(list)
     vistos = set()
-    for n in netsuite:
+    for n in contabilidad:
         k = (n['nif_t'], nif_norm(n['nif']), num_factura_norm(n['num']))
         if k in en_sii or (k, n.get('id')) in vistos:
             continue  # ya está en nuestro libro del SII (casada o no con el proveedor): no puede ser «no enviada»
@@ -298,7 +295,7 @@ def clasificar(base, netsuite, hoy):
         else:
             t2, n = buscar(inf, ns_ix.get((inf['nif_t'], inf['nif_p']), []))
             if t2:
-                fila['resultado'] = 'En NetSuite, no enviada al SII'
+                fila['resultado'] = 'En contabilidad, no enviada al SII'
                 fila.update(nuestro_num=n['num'], nuestro_total=n['total'], id_ns=n['id'])
             else:
                 fila['resultado'] = 'NO LA TENEMOS'
@@ -307,7 +304,7 @@ def clasificar(base, netsuite, hoy):
     faltan = [f for f in res if f['resultado'] == 'NO LA TENEMOS']
     for f in faltan:
         if f['nif_p'] in NIF_CONTABILIZADAS_AGRUPADAS:
-            f['resultado'] = 'Contabilizada agrupada en NetSuite'
+            f['resultado'] = 'Contabilizada agrupada'
         elif abs(f['total']) <= TOL:
             f['resultado'] = 'Importe cero'
         elif f['Tipo_Factura'] == 'F2':
@@ -329,61 +326,12 @@ def clasificar(base, netsuite, hoy):
     return res
 
 
-# ------------------------------------------------------------------ consulta de NetSuite para los proveedores pendientes
-def cmd_consulta(a):
-    pend = pendientes_de_sii(a.base)
-    nifs = sorted({p['nif_p'] for p in pend if p['nif_p']})
-    if not nifs:
-        open(a.salida, 'w', encoding='utf-8').write('')
-        print(json.dumps({'proveedores': 0, 'facturas': 0}))
-        return
-    desde = min(p['fexp'] for p in pend if p['fexp'])
-    desde = date(desde.year - (1 if desde.month <= 3 else 0), (desde.month - 4) % 12 + 1, 1)  # 3 meses antes
-    # Se acota a cada sociedad con sus proveedores pendientes y a los importes buscados: el emparejamiento con NetSuite
-    # exige el mismo importe (salvo número idéntico con otro importe, caso raro que quedaría como «NO LA TENEMOS»).
-    sub_de = {v: k for k, v in subsidiarias().items()}
-    por_sub = defaultdict(set)
-    for p in pend:
-        if p['nif_t'] in sub_de and p['nif_p']:
-            por_sub[sub_de[p['nif_t']]].add(p['nif_p'])
-    pares = ' OR '.join('(tl.subsidiary = %s AND UPPER(v.vatregnumber) IN (%s))' % (
-        s, ', '.join("'%s', 'ES%s'" % (n, n) for n in sorted(ns))) for s, ns in sorted(por_sub.items(), key=lambda kv: int(kv[0])))
-    importes = sorted({'%.2f' % abs(p['total']) for p in pend})
-    sql = ("SELECT tl.subsidiary || '|' || t.type || '|' || t.tranid || '|' || TO_CHAR(t.trandate, 'YYYYMMDD') || '|' || "
-           "v.vatregnumber || '|' || TO_CHAR(ROUND(t.foreigntotal * NVL(t.exchangerate, 1), 2)) || '|' || "
-           "TO_CHAR(t.custbody_fecha_expedicion, 'YYYYMMDD') || '|' || t.posting || '|' || t.id AS r "
-           "FROM transaction t JOIN transactionline tl ON tl.transaction = t.id AND tl.mainline = 'T' "
-           "JOIN vendor v ON v.id = t.entity "
-           "WHERE t.type IN ('VendBill', 'VendCred') AND t.voided = 'F' AND (%s) "
-           "AND ROUND(ABS(t.foreigntotal * NVL(t.exchangerate, 1)), 2) IN (%s) "
-           "AND t.trandate >= TO_DATE('%s', 'YYYY-MM-DD') ORDER BY t.id" % (pares, ', '.join(importes), desde.isoformat()))
-    with open(a.salida, 'w', encoding='utf-8') as f:
-        f.write(sql)
-    print(json.dumps({'proveedores': len(nifs), 'facturas': len(pend), 'desde': desde.isoformat(), 'fichero': a.salida}))
-
-
-def leer_netsuite_proveedores(paths, subs):
-    """Resultado de la consulta de proveedores: subsidiaria|tipo|nº|fecha|NIF|total|fecha emisión SII|posting|id."""
-    from sii_cruce_netsuite import leer_lineas, f8
-    out = []
-    for p in paths or []:
-        for l in leer_lineas(p):
-            x = l.split('|')
-            if len(x) < 9 or x[0] not in subs:
-                continue
-            signo = -1.0  # mismo criterio que leer_netsuite(): factura de compra positiva, abono de proveedor negativo
-            out.append({'nif_t': subs[x[0]], 'nif': x[4], 'num': x[2], 'fexp': f8(x[6]) or f8(x[3]),
-                        'total': round(signo * _f(x[5]), 2), 'id': x[8], 'origen': 'proveedores'})
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest='cmd', required=True)
     i = sp.add_parser('importar'); i.add_argument('--base', required=True); i.add_argument('--dir', required=True); i.add_argument('--nif', required=True)
-    c = sp.add_parser('consulta'); c.add_argument('--base', required=True); c.add_argument('--salida', required=True)
     a = ap.parse_args()
-    {'importar': cmd_importar, 'consulta': cmd_consulta}[a.cmd](a)
+    {'importar': cmd_importar}[a.cmd](a)
 
 
 if __name__ == '__main__':

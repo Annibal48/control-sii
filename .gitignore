@@ -5,4 +5,9 @@ dist/
 config.json
 *.pfx
 *.p12
+*.cer
+*.crt
+*.pem
+*.key
+logs/
 .pytest_cache/

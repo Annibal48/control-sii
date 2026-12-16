@@ -7,6 +7,7 @@ from datetime import date
 
 from controlsii import config as C
 from controlsii import ui
+from controlsii.sistema import POWERSHELL
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 
@@ -78,7 +79,7 @@ class Progreso:
 
 def linea_fin(e, nombre, segundos):
     """Línea fija de una sociedad terminada: marca de estado, nombre y lo descargado (marcado de Rich)."""
-    nombre = f'{str(nombre)[:40]:<40}'
+    nombre = ui.escape(f'{str(nombre)[:40]:<40}')
     est = e.get('estado')
     if est == 'SIN CERTIFICADO':
         return f'[red]✗[/] {nombre}  [red]sin certificado[/]'
@@ -175,7 +176,7 @@ def preparar(cfg, nifs=None, todo=False, programada=False):
     """Orden para el motor. Devuelve (args, env, revisar, profunda)."""
     revisar, profunda = meses_a_revisar(cfg)
     C.sincronizar_sociedades(cfg)
-    args = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(MOTOR, 'descargar.ps1'),
+    args = [POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(MOTOR, 'descargar.ps1'),
             '-Python', sys.executable, '-Revisar', str(revisar)]
     if nifs:
         args += ['-Nif', ','.join(nifs)]  # con -File, PowerShell no recibe bien varios valores sueltos
@@ -256,7 +257,7 @@ def resumen(res, cfg):
         ui.error('La descarga no ha dejado resumen. Revisa los mensajes de arriba')
         return
     if res.get('error_general'):
-        ui.error(res['error_general'])
+        ui.error(ui.escape(str(res['error_general'])))
         if 'certificado' in res['error_general'].lower():
             ui.info('Si usas un gestor de certificados, ábrelo y vuelve a lanzar la descarga.')
     socs = res.get('sociedades', [])
@@ -264,7 +265,7 @@ def resumen(res, cfg):
     for s in socs:
         pers = s.get('periodos') or []
         prov = s.get('proveedores') or {}
-        filas.append([s.get('sociedad') or s.get('nif'), estado(s.get('estado')), len(pers) or '–',
+        filas.append([ui.escape(str(s.get('sociedad') or s.get('nif'))), estado(s.get('estado')), len(pers) or '–',
                       _n(sum(int(p.get('registros') or 0) for p in pers)) if pers else '–',
                       _n(prov.get('registros') or 0) if prov else '–'])
     if filas:
@@ -279,14 +280,14 @@ def resumen(res, cfg):
         ui.consola.print()
     for s in con_avisos:
         e = s['errores']
-        ui.aviso(f'{(s.get("sociedad") or s.get("nif")).rstrip(".")}: {len(e)} {"aviso" if len(e) == 1 else "avisos"}'
-                 f' [grey62]· por ejemplo: {e[0]}[/]')
+        ui.aviso(f'{ui.escape(str(s.get("sociedad") or s.get("nif")).rstrip("."))}: {len(e)} '
+                 f'{"aviso" if len(e) == 1 else "avisos"} [grey62]· por ejemplo: {ui.escape(str(e[0]))}[/]')
     fuera = [s.get('sociedad') or s.get('nif') for s in socs if s.get('estado') == 'NO ESTA EN EL SII']
     if fuera:
         ui.info('«Fuera del SII»: la AEAT no la tiene dada de alta, así que no se descarga. '
                 'Si no va a estarlo, quítala en «Volver a configurar»')
     if res.get('consolidado') and res['consolidado'] not in ('OK', 'Sin cambios'):
-        ui.aviso(res['consolidado'])
+        ui.aviso(ui.escape(str(res['consolidado'])))
     ui.consola.print()
     dur = int(res.get('duracion_segundos') or 0)
     log = os.path.basename(str(res.get('log') or ''))

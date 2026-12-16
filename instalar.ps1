@@ -11,7 +11,10 @@
 #
 # Este fichero no lleva tildes a proposito: se descarga y ejecuta con "irm | iex", que no siempre las lee bien.
 # Origen del programa: la carpeta de este script si tiene pyproject.toml (ZIP descargado + instalar.bat),
-# la variable de entorno CONTROLSII_ORIGEN si existe, o la ultima version publicada en GitHub.
+# la variable de entorno CONTROLSII_ORIGEN si existe, o la version publicada en GitHub (la ultima, o la que diga
+# CONTROLSII_VERSION, que es la que pone la actualizacion desde el programa).
+# Las librerias de Python se instalan en la version que existia cuando se publico esa version de Control SII (las
+# que se probaron con ella): una version nueva de una libreria, publicada despues, no entra sin una version nueva.
 
 # 'Continue' y no 'Stop': en PowerShell 5.1, con 'Stop', cualquier aviso que un programa escriba en stderr
 # (uv lo hace) cortaria la instalacion. Los errores se comprueban uno a uno con $LASTEXITCODE.
@@ -50,14 +53,20 @@ function Find-Uv {
 }
 
 function Get-Origen {
-  if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'pyproject.toml'))) { return $PSScriptRoot }
-  if ($env:CONTROLSII_ORIGEN) { return $env:CONTROLSII_ORIGEN }
+  # Devuelve el origen a instalar y la fecha de publicacion (para fijar las librerias), o $null si es una copia local.
+  if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'pyproject.toml'))) { return @{ Origen = $PSScriptRoot; Fecha = $null } }
+  if ($env:CONTROLSII_ORIGEN) { return @{ Origen = $env:CONTROLSII_ORIGEN; Fecha = $null } }
+  $api = "https://api.github.com/repos/$Repo/releases/latest"
+  if ($env:CONTROLSII_VERSION -match '^\d+\.\d+\.\d+$') { $api = "https://api.github.com/repos/$Repo/releases/tags/v$($env:CONTROLSII_VERSION)" }
   try {
-    $rel = Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
-    return "https://github.com/$Repo/archive/refs/tags/$($rel.tag_name).zip"
+    $rel = Invoke-RestMethod $api -UseBasicParsing
   } catch {
-    Stop-Instalacion "No puedo consultar la ultima version en GitHub ($($_.Exception.Message)). Revisa la conexion a Internet."
+    Stop-Instalacion "No puedo consultar la version publicada en GitHub ($($_.Exception.Message)). Revisa la conexion a Internet."
   }
+  if ([string]$rel.tag_name -notmatch '^v\d+\.\d+\.\d+$') { Stop-Instalacion "La version publicada en GitHub no tiene un nombre valido ($($rel.tag_name))." }
+  $fecha = $rel.published_at
+  if ($fecha -is [datetime]) { $fecha = $fecha.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+  return @{ Origen = "https://github.com/$Repo/archive/refs/tags/$($rel.tag_name).zip"; Fecha = [string]$fecha }
 }
 
 function New-AccesoDirecto([string]$ruta, [string]$exe) {
@@ -113,11 +122,13 @@ function Install-ControlSII {
   }
 
   # 3. Control SII
-  $origen = Get-Origen
+  $o = Get-Origen
   $exe = Join-Path (& $uv tool dir --bin) 'control-sii.exe'
   $habia = Test-Path $exe
   Write-Nota $(if ($habia) { 'Actualizando Control SII...' } else { 'Instalando Control SII...' })
-  & $uv tool install --python $PythonVersion --force --quiet $origen
+  $fijar = @()
+  if ($o.Fecha) { $fijar = @('--exclude-newer', $o.Fecha) }  # librerias publicadas antes que esta version
+  & $uv tool install --python $PythonVersion --force --quiet @fijar $o.Origen
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { Stop-Instalacion 'No se ha podido instalar Control SII.' }
   & $uv tool update-shell *> $null
   $ver = (& $exe --version) -join ' '

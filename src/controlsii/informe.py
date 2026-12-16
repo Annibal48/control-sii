@@ -83,6 +83,8 @@ def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=N
     for i, f in enumerate(filas, r0 + 1):
         for j, v in enumerate(f):
             cel = ws.cell(i, c0 + j, v)
+            if isinstance(v, str) and v.startswith('='):
+                cel.data_type = 's'  # dato de la AEAT, de un proveedor o del libro: texto, nunca fórmula
             cel.font = cuerpo
             fm = formatos.get(j)
             if fm:

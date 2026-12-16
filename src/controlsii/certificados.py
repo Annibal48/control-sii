@@ -5,6 +5,7 @@ import subprocess
 from datetime import date, datetime
 
 from controlsii.nif import normalizar
+from controlsii.sistema import POWERSHELL
 
 _PS = r'''
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -38,7 +39,7 @@ def interpretar(subject):
 def listar():
     """Certificados con clave privada. Devuelve (lista, error). Cada elemento: nif, nombre, titular, hasta (date), dias, huella."""
     try:
-        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', _PS],
+        r = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', _PS],
                            capture_output=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except (OSError, subprocess.TimeoutExpired) as e:
         return [], 'No he podido consultar los certificados de Windows: %s' % e
@@ -74,7 +75,7 @@ def de_sociedades(certs):
 def buscar(certs, nif, patrones=None):
     """Certificado vigente para ese NIF, con los mismos criterios que la descarga (patrones de la configuración)."""
     nif = normalizar(nif)
-    pats = [p.replace('{nif}', nif) for p in (patrones or ['VATES-{nif}', r'\(R:\s*{nif}\)'])]
+    pats = [p.replace('{nif}', re.escape(nif)) for p in (patrones or ['VATES-{nif}', r'\(R:\s*{nif}\)'])]
     vale = [c for c in certs if c['vigente'] and (c['nif'] == nif or any(re.search(p, c['subject']) for p in pats))]
     return max(vale, key=lambda c: c['hasta']) if vale else None
 

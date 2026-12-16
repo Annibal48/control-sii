@@ -1,22 +1,30 @@
 """Pantalla completa de Control SII (Textual): menú fijo a la izquierda y, a la derecha, lo que se elige.
 
-Nada se desplaza hacia abajo: cada opción ocupa su sitio y se actualiza en él. Las opciones que hacen preguntas
-(configurar, descarga automática y comparar) se abren un momento en la consola normal y al terminar se vuelve
-aquí. Las pantallas reutilizan lo que pinta la consola (módulo ui), capturado y mostrado dentro del panel.
+Nada se desplaza hacia abajo: cada opción ocupa su sitio y se actualiza en él. Los paneles reutilizan lo que
+pinta la consola (módulo ui), capturado y mostrado dentro. Las opciones que hacen preguntas (configurar,
+descarga automática y comparar) son los mismos flujos que en la consola, corriendo en otro hilo: un Puente
+recoge lo que pintan y les contesta cada pregunta con un formulario (campo, botones Sí/No, lista o casillas).
 """
+import argparse
+import io
 import os
+import queue
 import time
 import webbrowser
 
+from rich.errors import MarkupError
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, ContentSwitcher, Footer, OptionList, ProgressBar, Static
+from textual.message import Message
+from textual.widgets import Button, ContentSwitcher, Footer, Input, OptionList, ProgressBar, SelectionList, Static
 from textual.widgets.option_list import Option
+from textual.widgets.selection_list import Selection
 
 from controlsii import __version__
+from controlsii import cli
 from controlsii import config as C
 from controlsii import descarga as D
 from controlsii import ui
@@ -39,12 +47,193 @@ MENU = [
 ]
 PANELES = {'inicio', 'descargar', 'sociedades', 'ayuda'}  # el resto son acciones
 
+# opciones con preguntas: el mismo flujo que en la consola, contestado con formularios
+FLUJOS = {
+    'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
+    'programar': lambda: cli.cmd_programar(None),
+    'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
+}
+PIES = {
+    'texto': 'Intro para aceptar · Esc cancela',
+    'si_no': 'Intro elige el botón marcado (o pulsa S / N) · Tab cambia de botón · Esc cancela',
+    'elegir': '↑ ↓ para moverte · Intro elige · Esc cancela',
+    'varios': 'Espacio o clic marca y desmarca · Tab hasta «Aceptar» · Esc cancela',
+    'pausa': 'Intro para continuar · Esc cancela',
+}
+_CANCELAR = object()
+
 
 def _texto(fn, ancho):
     """Lo que fn() pinta con ui, como texto con colores para un Static."""
     with ui.capturar(ancho) as buf:
         fn()
     return Text.from_ansi(buf.getvalue().rstrip('\n'))
+
+
+def _marcado(s):
+    """Texto con marcado de Rich; si trae corchetes que no son marcado (datos de un fichero), tal cual."""
+    try:
+        return Text.from_markup(str(s))
+    except MarkupError:
+        return Text(str(s))
+
+
+class Cancelado(BaseException):
+    """El usuario ha cancelado el formulario (Esc, o al cerrar el programa). BaseException para que ningún
+    «except Exception» de los flujos lo trague."""
+
+
+class AvisoFormulario(Message):
+    """Del hilo del formulario a la pantalla, sin esperar: qué método llamar y con qué. post_message es seguro entre
+    hilos y no se bloquea; si la pantalla ya se está cerrando, devuelve False y el formulario se da por cancelado."""
+
+    def __init__(self, que, *args):
+        super().__init__()
+        self.que, self.args = que, args
+
+
+class _Bufer(io.StringIO):
+    """Búfer de la página del formulario: avisa al escribir, para enseñar el avance mientras el flujo trabaja."""
+
+    def __init__(self, al_escribir):
+        super().__init__()
+        self._al_escribir = al_escribir
+
+    def write(self, s):
+        n = super().write(s)
+        self._al_escribir()
+        return n
+
+
+class Puente:
+    """Hace de consola para un flujo con preguntas que corre en otro hilo. Lo que pinta entre una pregunta y la
+    siguiente forma una «página»; el último título (o paso) encabeza las páginas siguientes. Cada pregunta se
+    enseña en la pantalla completa y el hilo espera la respuesta en una cola."""
+
+    def __init__(self, app, ancho):
+        self.app = app
+        self.ancho = ancho
+        self.respuestas = queue.Queue()
+        self.cancelado = False
+        self.esperando = False
+        self.tipo = None
+        self._cab = ''         # último título: encabeza las páginas siguientes
+        self._cab_pagina = ''  # títulos de esta página llegados antes de cualquier texto
+        self._ultima = ''      # última página enseñada con una pregunta
+        self._aviso = 0.0
+        self.consola = ui.consola_texto(ancho, _Bufer(self._al_escribir))
+
+    # ---- página
+    def _cuerpo(self):
+        return self.consola.file.getvalue()
+
+    def pagina(self):
+        return self._cab_pagina + self._cuerpo()
+
+    def pagina_final(self):
+        """Al terminar: lo pintado tras la última respuesta o, si no hay nada (p. ej. tras «¿Abro el informe?»),
+        la última página, que tiene el resultado."""
+        return self.pagina() if self._cuerpo().strip() else (self._ultima or self.pagina())
+
+    def cabecera(self, pintar):
+        c = ui.consola_texto(self.ancho)
+        pintar(c)
+        self._cab = c.file.getvalue()
+        if self._cuerpo().strip():
+            pintar(self.consola)  # ya hay texto en la página: el título va en su sitio
+        else:
+            self._cab_pagina += self._cab
+
+    def _nueva_pagina(self):
+        f = self.consola.file
+        f.seek(0)
+        f.truncate()
+        self._cab_pagina = self._cab
+
+    def _avisar(self, que, *args):
+        try:
+            entregado = self.app.post_message(AvisoFormulario(que, *args))
+        except RuntimeError:  # el bucle de la pantalla ya está cerrado
+            entregado = False
+        if not entregado:
+            raise Cancelado
+
+    def _al_escribir(self):
+        ahora = time.monotonic()
+        if ahora - self._aviso > 0.3:
+            self._aviso = ahora
+            self._avisar('_form_trabajando', self.pagina(), None)
+
+    def _esperar_respuesta(self):
+        # Nunca se espera sin límite: si la pantalla se cierra (o falla) con una pregunta abierta, el hilo termina
+        # enseguida y el programa puede cerrarse (Python espera a estos hilos al salir).
+        while True:
+            try:
+                return self.respuestas.get(timeout=0.25)
+            except queue.Empty:
+                if self.cancelado or not self.app.is_running:
+                    raise Cancelado from None
+
+    def _preguntar(self, spec):
+        if self.cancelado:
+            raise Cancelado
+        self._ultima = self.pagina()
+        self.tipo = spec['tipo']
+        self.esperando = True
+        self._avisar('_form_pregunta', self._ultima, spec)
+        r = self._esperar_respuesta()
+        self.esperando = False
+        if r is _CANCELAR or self.cancelado:
+            raise Cancelado
+        self._nueva_pagina()
+        return r
+
+    # ---- lo que llama ui
+    def preguntar(self, pregunta, defecto):
+        return self._preguntar({'tipo': 'texto', 'pregunta': pregunta, 'defecto': '' if defecto is None else str(defecto)})
+
+    def si_no(self, pregunta, defecto):
+        return self._preguntar({'tipo': 'si_no', 'pregunta': pregunta, 'defecto': bool(defecto)})
+
+    def elegir(self, pregunta, opciones, defecto, grupos):
+        defecto = max(0, min(int(defecto), len(opciones) - 1))
+        return self._preguntar({'tipo': 'elegir', 'pregunta': pregunta, 'opciones': opciones, 'defecto': defecto,
+                                'grupos': grupos or {}})
+
+    def elegir_varios(self, pregunta, columnas, filas, marcadas):
+        return self._preguntar({'tipo': 'varios', 'pregunta': pregunta, 'columnas': columnas, 'filas': filas,
+                                'marcadas': marcadas})
+
+    def pausa(self):
+        self._preguntar({'tipo': 'pausa', 'pregunta': ''})
+
+    def mostrar(self, nota):
+        """Enseña la página tal como va, con una nota (p. ej. mientras está abierta la ventana de elegir carpeta)."""
+        if self.cancelado:
+            raise Cancelado
+        self._avisar('_form_trabajando', self.pagina(), nota)
+
+
+def _filas_alineadas(columnas, filas, ancho):
+    """Cabecera y filas de celdas (con marcado) como líneas con las columnas alineadas. Si no caben en ancho,
+    se acorta la columna más ancha (con «…»), como en la tabla de la consola."""
+    celdas = [[_marcado(c) for c in f] for f in [columnas] + filas]
+    n = max((len(f) for f in celdas), default=0)
+    anchos = [max([0] + [f[i].cell_len for f in celdas if i < len(f)]) for i in range(n)]
+    while sum(anchos) + 3 * (n - 1) > ancho and max(anchos, default=0) > 12:
+        anchos[anchos.index(max(anchos))] -= 1
+    lineas = []
+    for f in celdas:
+        t = Text()
+        for i, c in enumerate(f):
+            if i:
+                t.append('   ')
+            c = c.copy()
+            c.truncate(anchos[i], overflow='ellipsis', pad=i < len(f) - 1)
+            t.append_text(c)
+        lineas.append(t)
+    lineas[0].stylize('#8a8a8a')
+    return lineas[0], lineas[1:]
 
 
 class ControlSII(App):
@@ -84,6 +273,20 @@ class ControlSII(App):
     Button:focus { text-style: bold; background: #3a5169; }
     Button.-disabled, Button:disabled { background: #2a2a2a; color: #6c6c6c; }
     Footer { background: #171717; }
+    #form-pregunta { margin-top: 1; text-style: bold; color: #e6e6e6; }
+    #form-respuesta { height: auto; margin-top: 1; }
+    #form-respuesta Input { width: 72; border: tall #3a3a3a; background: #1b1b1b; }
+    #form-respuesta Input:focus { border: tall #5f87af; }
+    #form-respuesta OptionList, #form-respuesta SelectionList { height: auto; max-height: 18; border: none;
+        background: #171717; padding: 0 1; }
+    #form-respuesta OptionList > .option-list--option-highlighted { background: #26313d; color: #f0f0f0;
+        text-style: none; }
+    #form-respuesta OptionList:focus > .option-list--option-highlighted { background: #2f4256; }
+    .botones { height: auto; margin-top: 1; }
+    .botones Button { margin-right: 2; min-width: 12; }
+    .botones.solos { margin-top: 0; }
+    #form-pie { margin-top: 1; }
+    .r-cabecera { padding: 0 0 0 5; }
     """
     BINDINGS = [
         Binding('q', 'salir', 'Salir'),
@@ -91,6 +294,8 @@ class ControlSII(App):
         Binding('f1', 'ir("ayuda")', 'Ayuda'),
         Binding('f5', 'refrescar', 'Refrescar'),
         Binding('escape', 'menu', 'Menú', show=False),
+        Binding('s', 'si_no(True)', 'Sí', show=False),
+        Binding('n', 'si_no(False)', 'No', show=False),
     ]
 
     def __init__(self):
@@ -100,6 +305,7 @@ class ControlSII(App):
         self.n_soc = 0
         self.actual = None
         self.lineas = []
+        self.formulario = None  # Puente del formulario abierto
 
     # ------------------------------------------------------------------ montaje
     def compose(self) -> ComposeResult:
@@ -130,6 +336,11 @@ class ControlSII(App):
                         yield OptionList(id='temas')
                         with VerticalScroll(id='tema-caja'):
                             yield Static(id='tema')
+                    with VerticalScroll(id='formulario'):
+                        yield Static(id='form-texto')
+                        yield Static('', id='form-pregunta')
+                        yield Vertical(id='form-respuesta')
+                        yield Static('', id='form-pie', classes='nota')
         yield Footer()
 
     def _opciones(self):
@@ -151,6 +362,8 @@ class ControlSII(App):
         opciones.highlighted = 1
         opciones.focus()
         self.call_after_refresh(self._pintar_inicio)
+        if C.cargar() is None:  # primera vez: directamente al asistente
+            self.call_after_refresh(self._abrir_formulario, 'configurar')
 
     # ------------------------------------------------------------------ utilidades
     def _ancho(self):
@@ -173,6 +386,11 @@ class ControlSII(App):
         from controlsii import cli
 
         def pintar():
+            if C.cargar() is None:
+                ui.titulo('Control SII', f'Libros del SII de tus sociedades · versión {__version__}')
+                ui.texto()
+                ui.aviso('Aún no está configurado: elige «Volver a configurar» en el menú de la izquierda')
+                return
             cli.cmd_estado(None)
             ui.texto()
             ui.info('Elige en el menú de la izquierda: ↑ ↓ para moverte e Intro para abrir (también con el ratón)')
@@ -192,6 +410,9 @@ class ControlSII(App):
         self.action_ir(ev.option.id)
 
     def action_ir(self, clave):
+        if self.formulario is not None:
+            self.notify('Termina el formulario o pulsa Esc para cancelarlo', severity='warning')
+            return
         if clave in PANELES:
             opciones = self.query_one('#opciones', OptionList)
             idx = opciones.get_option_index(clave)
@@ -211,10 +432,13 @@ class ControlSII(App):
                 self.notify('La carpeta aún no existe: configura Control SII primero', severity='warning')
         elif clave == 'salir':
             self.action_salir()
-        elif clave in ('comparar', 'programar', 'configurar'):
-            self._en_consola(clave)
+        elif clave in FLUJOS:
+            self._abrir_formulario(clave)
 
     def action_menu(self):
+        if self.formulario is not None:
+            self._form_cancelar()
+            return
         self.query_one('#opciones', OptionList).focus()
 
     def action_refrescar(self):
@@ -223,35 +447,198 @@ class ControlSII(App):
             self._mostrar(actual)
 
     def action_salir(self):
+        if self.formulario is not None:
+            self.notify('Pulsa Esc para cancelar el formulario antes de salir', severity='warning')
+            return
         if self.descargando:
             self.notify('Hay una descarga en marcha. Espera a que termine para salir', severity='warning')
             return
         self.exit(0)
 
-    def _en_consola(self, clave):
-        """Las opciones con preguntas se hacen en la consola normal; al terminar se vuelve a la pantalla completa."""
+    def exit(self, *args, **kwargs):
+        p = self.formulario
+        if p is not None:  # que el hilo del formulario no se quede esperando una respuesta
+            p.cancelado = True
+            p.respuestas.put(_CANCELAR)
+        return super().exit(*args, **kwargs)
+
+    # ------------------------------------------------------------------ formularios
+    def _abrir_formulario(self, clave):
+        if self.formulario is not None:
+            return
         if self.descargando:
             self.notify('Espera a que termine la descarga', severity='warning')
             return
-        import argparse
+        self.query_one('#paneles', ContentSwitcher).current = 'formulario'
+        opciones = self.query_one('#opciones', OptionList)
+        opciones.highlighted = opciones.get_option_index(clave)  # el menú marca la opción abierta
+        opciones.disabled = True
+        self.formulario = Puente(self, max(self.query_one('#contenido').size.width - 9, 60))
+        self._form_trabajando('', None)
+        self._correr_formulario(clave, self.formulario)
 
-        from controlsii import cli
-        orden = {
-            'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
-            'programar': lambda: cli.cmd_programar(None),
-            'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
-        }[clave]
-        with self.suspend():
-            os.system('cls' if os.name == 'nt' else 'clear')
+    @work(thread=True, group='formulario')
+    def _correr_formulario(self, clave, p):
+        estado = 'ok'
+        with ui.con_puente(p):
             try:
-                orden()
-            except (KeyboardInterrupt, EOFError):
-                ui.texto()
-                ui.aviso('Cancelado')
+                FLUJOS[clave]()
+            except Cancelado:
+                estado = 'cancelado'
             except Exception as e:  # noqa: BLE001 - que un fallo no cierre la pantalla completa
-                ui.error(f'Algo ha fallado: {e}')
-            ui.pausa()
+                estado = 'error'
+                try:
+                    ui.error(f'Algo ha fallado: {e}')
+                except Cancelado:
+                    pass
+        try:
+            self.post_message(AvisoFormulario('_fin_formulario', clave, p.pagina_final(), estado))
+        except RuntimeError:  # la aplicación ya se ha cerrado
+            pass
+
+    @on(AvisoFormulario)
+    def _aviso_formulario(self, m):
+        getattr(self, m.que)(*m.args)
+
+    def _form_poner(self, pagina, pregunta, pie):
+        self.query_one('#form-texto', Static).update(Text.from_ansi((pagina or '').rstrip('\n')))
+        preg = self.query_one('#form-pregunta', Static)
+        preg.update(_marcado(pregunta) if pregunta else '')
+        preg.display = bool(pregunta)
+        self.query_one('#form-pie', Static).update(pie or '')
+        self.query_one('#form-respuesta', Vertical).remove_children()
+
+    def _form_trabajando(self, pagina, nota):
+        if self.formulario is None:
+            return
+        self._form_poner(pagina, '', nota or 'Un momento…')
+
+    def _form_pregunta(self, pagina, spec):
+        if self.formulario is None:
+            return
+        tipo = spec['tipo']
+        self._form_poner(pagina, spec.get('pregunta'), PIES[tipo])
+        caja = self.query_one('#form-respuesta', Vertical)
+        if tipo == 'texto':
+            foco = Input(value=spec['defecto'], classes='r-texto')
+            caja.mount(foco)
+        elif tipo == 'si_no':
+            si, no = Button('Sí', classes='r-si'), Button('No', classes='r-no')
+            caja.mount(Horizontal(si, no, classes='botones solos'))
+            foco = si if spec['defecto'] else no
+        elif tipo == 'elegir':
+            opciones = []
+            for i, o in enumerate(spec['opciones']):
+                g = spec['grupos'].get(i)
+                if g is not None and g.strip():
+                    opciones.append(Option(Text(g, style='#6c6c6c'), disabled=True))
+                elif g is not None and i:
+                    opciones.append(None)
+                opciones.append(Option(_marcado(o), id=f'o{i}'))
+            foco = OptionList(*opciones, classes='r-opciones')
+            caja.mount(foco)
+        elif tipo == 'varios':
+            # casilla «▐X▌ » (4) y márgenes de la lista (1 + 1 + barra de desplazamiento)
+            cab, lineas = _filas_alineadas(spec['columnas'], spec['filas'], caja.size.width - 8)
+            foco = SelectionList(*[Selection(t, i, i in spec['marcadas']) for i, t in enumerate(lineas)],
+                                 classes='r-varios')
+            caja.mount(Static(cab, classes='r-cabecera'))
+            caja.mount(foco)
+            caja.mount(Horizontal(Button('Aceptar', classes='r-aceptar'), Button('Marcar todas', classes='r-todas'),
+                                  Button('Ninguna', classes='r-ninguna'), classes='botones'))
+        else:  # pausa
+            foco = Button('Continuar', classes='r-continuar')
+            caja.mount(Horizontal(foco, classes='botones solos'))
+        self.call_after_refresh(self._enfocar, foco, spec)
+
+    def _enfocar(self, control, spec):
+        if self.formulario is None or not control.is_attached:
+            return
+        if spec['tipo'] == 'elegir':
+            control.highlighted = control.get_option_index(f'o{spec["defecto"]}')
+        control.focus()
+        control.scroll_visible(animate=False)
+
+    def _responder(self, valor):
+        p = self.formulario
+        if p is None or not p.esperando:
+            return
+        p.esperando = False
+        self.query_one('#form-respuesta', Vertical).remove_children()
+        self.query_one('#form-pregunta', Static).display = False
+        self.query_one('#form-pie', Static).update('Un momento…')
+        p.respuestas.put(valor)
+
+    def _form_cancelar(self):
+        p = self.formulario
+        if p is None or p.cancelado:
+            return
+        p.cancelado = True
+        p.respuestas.put(_CANCELAR)
+        self.query_one('#form-respuesta', Vertical).remove_children()
+        self.query_one('#form-pie', Static).update('Cancelando…')
+
+    def _fin_formulario(self, clave, pagina, estado):
+        self.formulario = None
+        self.query_one('#opciones', OptionList).disabled = False
+        nota = {'cancelado': 'Cancelado. Lo que ya estuviera guardado se mantiene',
+                'error': 'No se ha podido terminar: mira el mensaje de arriba'}.get(estado, '')
+        self._form_poner(pagina, '', nota)
+        volver = Button('Volver al inicio', classes='r-volver')
+        botones = [volver]
+        cfg = C.cargar()
+        if clave == 'configurar' and estado == 'ok' and cfg and cfg['sociedades']:
+            botones.append(Button('Descargar ahora', classes='r-descargar'))
+        self.query_one('#form-respuesta', Vertical).mount(Horizontal(*botones, classes='botones solos'))
+        self.call_after_refresh(volver.focus)
+
+    @on(Input.Submitted, '.r-texto')
+    def _r_texto(self, ev):
+        self._responder(ev.value)
+
+    @on(Button.Pressed, '.r-si')
+    def _r_si(self):
+        self._responder(True)
+
+    @on(Button.Pressed, '.r-no')
+    def _r_no(self):
+        self._responder(False)
+
+    def action_si_no(self, valor):
+        if self.formulario is not None and self.formulario.esperando and self.formulario.tipo == 'si_no':
+            self._responder(bool(valor))
+
+    @on(OptionList.OptionSelected, '.r-opciones')
+    def _r_opcion(self, ev):
+        ev.stop()
+        self._responder(int(ev.option.id[1:]))
+
+    @on(Button.Pressed, '.r-aceptar')
+    def _r_aceptar(self):
+        self._responder(sorted(self.query_one('.r-varios', SelectionList).selected))
+
+    @on(Button.Pressed, '.r-todas')
+    def _r_todas(self):
+        self.query_one('.r-varios', SelectionList).select_all()
+
+    @on(Button.Pressed, '.r-ninguna')
+    def _r_ninguna(self):
+        self.query_one('.r-varios', SelectionList).deselect_all()
+
+    @on(Button.Pressed, '.r-continuar')
+    def _r_continuar(self):
+        self._responder(None)
+
+    @on(Button.Pressed, '.r-volver')
+    def _r_volver(self):
         self.action_ir('inicio')
+        self.query_one('#opciones', OptionList).focus()
+
+    @on(Button.Pressed, '.r-descargar')
+    def _r_descargar(self):
+        self.action_ir('descargar')
+        self.query_one('#opciones', OptionList).focus()
+        self._pulsar_descargar()
 
     # ------------------------------------------------------------------ descarga
     @on(Button.Pressed, '#desc-ir')
@@ -412,4 +799,10 @@ class ControlSII(App):
 
 
 def ejecutar():
-    return ControlSII().run() or 0
+    app = ControlSII()
+    try:
+        return app.run() or 0
+    finally:
+        if app.formulario is not None:  # que ningún hilo se quede esperando una respuesta
+            app.formulario.cancelado = True
+            app.formulario.respuestas.put(_CANCELAR)

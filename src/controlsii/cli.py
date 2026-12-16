@@ -84,7 +84,7 @@ def cmd_actualizar(a):
         return 0
     ui.aviso(f'Hay una versión nueva: {u[0]} (tienes la {__version__}).')
     if ui.si_no('¿Actualizar ahora?', True):
-        actualizar.instalar()
+        actualizar.instalar(u[0])
         ui.texto('Se ha abierto el instalador en otra ventana.')
     return 0
 
@@ -115,7 +115,7 @@ def cmd_certificados(a):
 def cmd_programar(a):
     from controlsii import asistente
     cfg = _cfg_o_asistente()
-    asistente.paso_programacion(cfg)
+    asistente.paso_programacion(cfg, numerado=False)
     C.guardar(cfg)
     return 0
 
@@ -195,10 +195,10 @@ def menu(clasico=False):
     from controlsii import actualizar
     if actualizar.ofrecer():
         return 0
-    cfg = _cfg_o_asistente()
-    if _pantalla_completa(clasico):
+    if _pantalla_completa(clasico):  # si aún no está configurado, la pantalla completa abre el asistente
         from controlsii import tui
         return tui.ejecutar()
+    cfg = _cfg_o_asistente()
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
         ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),

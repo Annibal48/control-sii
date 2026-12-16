@@ -16,7 +16,7 @@ def ejecutar():
     cfg = C.cargar() or C.nueva()
     primera = not C.existe()
     ui.titulo('Control SII · Configuración',
-              'Te haré unas preguntas. Pulsa Intro para aceptar lo que aparece entre paréntesis.')
+              'Te haré unas preguntas. Pulsa Intro para aceptar la respuesta propuesta.')
     paso_carpeta(cfg)
     paso_desde(cfg)
     paso_sociedades(cfg)
@@ -97,14 +97,11 @@ def paso_sociedades(cfg):
     pats = cfg.get('certificados', {}).get('patrones_subject')
 
     if disponibles:
-        ui.texto(f'He encontrado {len(disponibles)} certificado(s) de sociedades:')
-        filas = []
-        for i, c in enumerate(disponibles, 1):
-            marca = '•' if (not actuales or c['nif'] in actuales) else ' '
-            filas.append([f'{marca} {i}', c['nif'], c['nombre'][:45], c['hasta'].strftime('%d/%m/%Y'), CERT.estado_texto(c)])
-        ui.tabla(['', 'NIF', 'Sociedad', 'Caduca', ''], filas)
-        defecto = 'todos' if not actuales else ','.join(str(i) for i, c in enumerate(disponibles, 1) if c['nif'] in actuales) or 'ninguno'
-        idx = ui.elegir_varios('¿Cuáles quieres descargar? (números separados por comas, «todos» o «ninguno»)', len(disponibles), defecto)
+        n = len(disponibles)
+        ui.texto(f'He encontrado {n} {"certificado" if n == 1 else "certificados"} de sociedades:')
+        filas = [[c['nif'], c['nombre'][:45], c['hasta'].strftime('%d/%m/%Y'), CERT.estado_texto(c)] for c in disponibles]
+        marcadas = [i for i, c in enumerate(disponibles) if not actuales or c['nif'] in actuales]
+        idx = ui.elegir_varios('¿Cuáles quieres descargar?', ['NIF', 'Sociedad', 'Caduca', ''], filas, marcadas)
         elegidas = [disponibles[i] for i in idx]
     else:
         ui.aviso('No he encontrado ningún certificado de sociedad en este ordenador.')
@@ -168,12 +165,16 @@ def paso_sociedades(cfg):
             s['carpeta'] = C.nombre_carpeta(n, s['nombre'])
     cfg['sociedades'] = sociedades
     if sociedades:
-        ui.ok(f'{len(sociedades)} sociedad(es) configurada(s).')
+        n = len(sociedades)
+        ui.ok(f'{n} {"sociedad configurada" if n == 1 else "sociedades configuradas"}')
 
 
 # ---------------------------------------------------------------- 4. programación
-def paso_programacion(cfg):
-    ui.paso(4, TOTAL, 'Cuándo descargar automáticamente')
+def paso_programacion(cfg, numerado=True):
+    if numerado:
+        ui.paso(4, TOTAL, 'Cuándo descargar automáticamente')
+    else:
+        ui.titulo('Descarga automática', 'Cada cuánto se descarga sola y si te avisa al terminar')
     prog = cfg.get('programacion') or {'frecuencia': 'manual'}
     opciones = ['Cada semana', 'Cada día', 'Cada mes', 'Solo cuando yo lo lance']
     claves = ['semanal', 'diaria', 'mensual', 'manual']

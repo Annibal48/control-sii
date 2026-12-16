@@ -66,6 +66,15 @@ TIPOS_NUM = re.compile(r'(Tipo|Base|Cuota|Importe|Porcentaje|Compensacion|Contra
 NO_NUM = re.compile(r'(Tipo de factura|Tipo No Exenta|Tipo de Identificaci|Tipo Identificaci|Tipo de Factura Rectificativa|Tipo Deglose|Tipo Desglose)', re.I)
 
 
+def _literal(celdas):
+    """Texto que viene de la AEAT o de un proveedor y empieza por «=»: se guarda como texto, nunca como fórmula.
+    openpyxl convierte en fórmula cualquier texto que empiece por «=», y un nº de factura o un nombre elegidos por un
+    tercero (p. ej. =HYPERLINK(…)) no deben ejecutarse al abrir el Excel."""
+    for c in celdas:
+        if isinstance(c.value, str) and c.value.startswith('='):
+            c.data_type = 's'
+
+
 def _valor(cabname, s):
     s = (s or '').strip()
     if s == '':
@@ -101,6 +110,7 @@ def _hoja_datos(wb, nombre, cab, filas, color, ej_int=False, columnas=None, extr
             vals.append(v)
         vals += [e[1](n, H) for e in ex]
         ws.append(vals)
+        _literal(ws[ws.max_row][:len(idx)])  # las columnas extra sí son fórmulas
     # formatos
     for j, name in enumerate(H.cab, 1):
         fmt = None
@@ -210,6 +220,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
         fd = fecha(c[7])
         wsC.append([c[0], c[1], c[2], int(c[3]), c[4].zfill(2), c[5], int(c[6]) if c[6].strip() else None,
                     fd if fd else (c[7] or None), c[8] or None])
+        _literal(wsC[wsC.max_row])
     for row in wsC.iter_rows(min_row=5, min_col=8, max_col=8):
         row[0].number_format = FECHA
     _hdr(wsC, 4, MORADO)
@@ -292,7 +303,9 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
                '=IFERROR(D%d/$C$%d,0)' % (n, nt)]
         row += ['=SUMIFS(%s,%s,$A%d,%s,%d)' % (HR.r('Base Total'), HR.r('Proveedor (NIF/ID)'), n, HR.r('Ejercicio'), y) for y in years]
         for j, v in enumerate(row, 1):
-            wsAR.cell(n, j, v)
+            c = wsAR.cell(n, j, v)
+            if j <= 2:  # NIF y nombre del proveedor; el resto son fórmulas
+                _literal([c])
         wsAR.cell(n, 6).number_format = PCT
     # desglose por tipo
     d0 = t0 + 2 + len(top) + 2
@@ -541,6 +554,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
                 'F. registro contable', 'F. presentación', 'Base total', 'Cuota', 'Detalle'])
     for x in inc:
         wsI.append(x)
+        _literal(wsI[wsI.max_row])
     _hdr(wsI, 4, NARANJA)
     for row in wsI.iter_rows(min_row=5):
         row[7].number_format = FECHA
@@ -570,6 +584,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
     _anchos(wsCo, {'A': 150})
     for i, line in enumerate(conclusiones or ['%s (%s) – Conclusiones pendientes de redactar' % (soc, nif)], 1):
         c = wsCo.cell(i, 1, line if line else None)
+        _literal([c])
         c.alignment = Alignment(wrap_text=True, vertical='top')
         if i == 1:
             c.font = Font(bold=True, size=13, color=AZUL)
@@ -711,9 +726,9 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
         '• Resumen IVA: totales por sociedad y ejercicio (fórmulas).',
         '• Sociedades: NIF, nombre, carpeta, hasta qué periodo está cerrada la descarga y qué periodos hay que repetir.',
         '• Recibidas / Emitidas: una fila por factura (registro SII), con fechas, contraparte, tipo de factura, clave de régimen y totales. Tablas Excel tRecibidas / tEmitidas (listas para Power Query).',
-        '• Recibidas_IVA / Emitidas_IVA: una fila por factura y tramo de IVA (Grupo NO ISP/ISP en recibidas; Factura/Servicio/Bienes en emitidas, con tipo de operación S1, S2, Exenta E1–E6, No sujeta). Es el nivel para cruzar con el libro de IVA de NetSuite por código de impuesto.',
+        '• Recibidas_IVA / Emitidas_IVA: una fila por factura y tramo de IVA (Grupo NO ISP/ISP en recibidas; Factura/Servicio/Bienes en emitidas, con tipo de operación S1, S2, Exenta E1–E6, No sujeta). Es el nivel para cruzar con el libro de IVA de la contabilidad por código de impuesto.',
         '• Control descargas: copia del SII_control_descargas.csv.',
-        'Campos clave para el cruce con NetSuite',
+        'Campos clave para el cruce con la contabilidad',
         '• ID: identificador único del registro (NIF titular - R/E - correlativo). Une cada factura con sus líneas de IVA. Se regenera en cada actualización de la sociedad: no usarlo como clave estable entre versiones (usar Clave_Cruce_Fecha).',
         '• Contraparte_ID: NIF español, o NIF-IVA / identificador si es extranjera (Contraparte_Tipo_ID, Contraparte_Pais).',
         '• Num_Factura_Norm: nº de factura en mayúsculas, sin espacios ni símbolos y sin ceros a la izquierda (p. ej. "F-2024/001" → "F2024001").',
@@ -721,8 +736,8 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
         '• Posible_Duplicado = S cuando dos registros comparten Clave_Cruce_Fecha (mismo proveedor, mismo nº normalizado y misma fecha, p. ej. "A/ 2" y "A/2"). Revisar.',
         '• Total_Factura = base + cuota (+ recargo y compensación REAGYP); en recibidas no incluye la cuota ISP autoliquidada. Importe_Total es el que informa la AEAT (casi siempre vacío).',
         'Lógica de cruce prevista',
-        '• 1) Cruce exacto por Clave_Cruce (y fecha si hay varias). 2) Sin pareja: NIF + importe (±0,05) + fecha cercana. 3) Clasificar: Cuadra / Diferencia de importe / Distinto periodo / Solo en SII / Solo en NetSuite.',
-        '• De NetSuite hará falta por sociedad (subsidiaria): NIF de la contraparte, nº de factura del proveedor (o nº documento en ventas), fecha de factura, periodo contable, código de impuesto, base y cuota.',
+        '• 1) Cruce exacto por Clave_Cruce (y fecha si hay varias). 2) Sin pareja: NIF + importe (±0,05) + fecha cercana. 3) Clasificar: Cuadra / Diferencia de importe / Distinto periodo / Solo en SII / Solo en la contabilidad.',
+        '• De la contabilidad hará falta por sociedad: NIF de la contraparte, nº de factura del proveedor (o nº documento en ventas), fecha de factura, periodo contable, código de impuesto, base y cuota.',
         'Formato de los CSV (carpeta CONSOLIDADO)',
         '• UTF-8, separador ";", decimales con punto y fechas AAAA-MM-DD para importar en Power Query, Power BI o SQL sin problemas de configuración regional. Para consultar a mano, usar este Excel.',
         '• Cobertura: ' + cobertura]
@@ -731,7 +746,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
         c.alignment = Alignment(wrap_text=True, vertical='top')
         if i == 1:
             c.font = Font(bold=True, size=13, color=AZUL)
-        elif t in ('Pestañas', 'Campos clave para el cruce con NetSuite', 'Lógica de cruce prevista', 'Formato de los CSV (carpeta CONSOLIDADO)'):
+        elif t in ('Pestañas', 'Campos clave para el cruce con la contabilidad', 'Lógica de cruce prevista', 'Formato de los CSV (carpeta CONSOLIDADO)'):
             c.font = Font(bold=True, color=NARANJA)
     ws.column_dimensions['A'].width = 150
     ws.sheet_properties.tabColor = 'C55A11'
@@ -760,6 +775,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('U'), E('C'), rr, E('D'), rr),
                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('AA'), E('C'), rr, E('D'), rr),
                        '=K%d+G%d-H%d' % (rr, rr, rr)])
+            _literal(ws[ws.max_row][:2])
             rr += 1
     ws.append(['TOTAL', None, None] + ['=SUM(%s5:%s%d)' % (L(j), L(j), rr - 1) for j in range(4, 13)])
     for c in ws[rr]:
@@ -780,6 +796,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
     ws.append(cab_soc + ['Nº recibidas', 'Nº emitidas'])
     for i, s in enumerate(sociedades, 2):
         ws.append(list(s) + ['=COUNTIFS(Recibidas!$C$2:$C$%d,A%d)' % (nR, i), '=COUNTIFS(Emitidas!$C$2:$C$%d,A%d)' % (nE, i)])
+        _literal(ws[ws.max_row][:len(s)])
     _tabla(ws, 'tSociedades', len(cab_soc), len(sociedades) + 1, '7030A0')
     _anchos(ws, {'A': 10, 'B': 32, 'C': 10, 'D': 19, 'E': 15, 'F': 20, 'G': 19, 'H': 15, 'I': 20, 'J': 13, 'K': 13})
 
@@ -819,6 +836,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
                 else:
                     row.append(v)
             ws.append(row)
+            _literal(ws[ws.max_row])
         for j, t in enumerate(tipos, 1):
             fmt = {'d': FECHA, 'dt': FECHAH}.get(t)
             if t == 'f' and cab[j - 1] not in ('Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP'):
@@ -833,6 +851,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
     ws.append(cab_ctl)
     for c in control:
         ws.append(c)
+        _literal(ws[ws.max_row])
     _tabla(ws, 'tControl', len(cab_ctl), len(control) + 1, GRIS)
     _anchos(ws, {'A': 18, 'B': 11, 'C': 32, 'D': 11, 'E': 10, 'F': 12, 'G': 14, 'H': 16, 'I': 50})
     return wb

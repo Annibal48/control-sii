@@ -237,8 +237,6 @@ def proveedores(descargas, facturas, hoy, con_libro, nifs):
               'id': f['origen'], 'origen': 'contabilidad'} for f in facturas if f['libro'] == 'R']
     res = [r for r in PROV.clasificar(descargas, lista, hoy) if r['nif_t'] in nifs]
     for r in res:
-        r['resultado'] = (r['resultado'].replace('En NetSuite, no enviada al SII', 'En contabilidad, no enviada al SII')
-                          .replace('Contabilizada agrupada en NetSuite', 'Contabilizada agrupada'))
         if r['resultado'] == 'NO LA TENEMOS' and r['nif_t'] not in con_libro:
             r['resultado'] = 'No está en nuestro SII'
     return res

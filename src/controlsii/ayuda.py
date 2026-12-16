@@ -48,7 +48,12 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Ayuda[/]                          esta pantalla.
 
 El menú está siempre a la izquierda. Muévete con ↑ ↓ y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
-Comparar, Descarga automática y Volver a configurar hacen preguntas: se abren un momento en la consola normal (lo que aparece entre paréntesis es la respuesta por defecto) y al terminar vuelves aquí."""),
+Comparar, Descarga automática y Volver a configurar hacen preguntas, y se contestan aquí mismo:
+  • un campo de texto: ya trae la respuesta propuesta; Intro la acepta o escribe otra.
+  • Sí / No: Intro elige el botón marcado; también vale pulsar S o N.
+  • una lista: ↑ ↓ e Intro.
+  • una lista con casillas (sociedades): Espacio o clic marca y desmarca; luego «Aceptar».
+Esc cancela en cualquier momento: lo que ya estuviera guardado se mantiene."""),
 
         ('La descarga, paso a paso', """
 Para cada sociedad, por orden:

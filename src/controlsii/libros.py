@@ -135,17 +135,37 @@ def libro_de_texto(t):
 
 
 # ------------------------------------------------------------------ lectura de ficheros
+MAX_MB = 200            # un libro de IVA de varios años ocupa unos pocos MB
+MAX_FILAS = 1_000_000   # entre todas las hojas (el máximo de Excel es 1.048.576 por hoja)
+MAX_COLUMNAS = 500
+
+
+def _demasiado(que):
+    return ValueError('%s: no parece un libro de IVA. Exporta solo las columnas y los años que necesitas.' % que)
+
+
 def leer_tabla(ruta):
-    """Devuelve una lista de hojas: [(nombre_hoja, filas)] con filas como listas de valores."""
+    """Devuelve una lista de hojas: [(nombre_hoja, filas)] con filas como listas de valores.
+    Con tope de tamaño, filas y columnas: un fichero raro o dañado no debe agotar la memoria del ordenador."""
+    if os.path.getsize(ruta) > MAX_MB * 1024 * 1024:
+        raise _demasiado('El fichero ocupa más de %d MB' % MAX_MB)
     ext = os.path.splitext(ruta)[1].lower()
     if ext in ('.xlsx', '.xlsm'):
         import openpyxl
         wb = openpyxl.load_workbook(ruta, read_only=True, data_only=True)
-        hojas = []
-        for ws in wb.worksheets:
-            filas = [list(r) for r in ws.iter_rows(values_only=True)]
-            hojas.append((ws.title, filas))
-        wb.close()
+        hojas, total = [], 0
+        try:
+            for ws in wb.worksheets:
+                ws.reset_dimensions()  # sin fiarse del tamaño que declara la hoja: se leen solo las celdas que hay
+                filas = []
+                for r in ws.iter_rows(values_only=True):
+                    total += 1
+                    if total > MAX_FILAS:
+                        raise _demasiado('Tiene más de %s filas' % format(MAX_FILAS, ',').replace(',', '.'))
+                    filas.append(list(r[:MAX_COLUMNAS]))
+                hojas.append((ws.title, filas))
+        finally:
+            wb.close()
         return hojas
     if ext == '.xls':
         try:
@@ -153,7 +173,9 @@ def leer_tabla(ruta):
         except ImportError:
             raise ValueError('Es un Excel antiguo (.xls). Ábrelo y guárdalo como .xlsx (o .csv) en la misma carpeta.')
         wb = xlrd.open_workbook(ruta)
-        return [(s.name, [s.row_values(i) for i in range(s.nrows)]) for s in wb.sheets()]
+        if sum(s.nrows for s in wb.sheets()) > MAX_FILAS:
+            raise _demasiado('Tiene más de %s filas' % format(MAX_FILAS, ',').replace(',', '.'))
+        return [(s.name, [s.row_values(i)[:MAX_COLUMNAS] for i in range(s.nrows)]) for s in wb.sheets()]
     datos = open(ruta, 'rb').read()
     for enc in ('utf-8-sig', 'cp1252', 'latin-1'):
         try:
@@ -163,7 +185,11 @@ def leer_tabla(ruta):
             continue
     muestra = txt[:20000]
     delim = max([';', ',', '\t', '|'], key=lambda d: muestra.count(d))
-    filas = list(csv.reader(io.StringIO(txt), delimiter=delim))
+    filas = []
+    for f in csv.reader(io.StringIO(txt), delimiter=delim):
+        if len(filas) >= MAX_FILAS:
+            raise _demasiado('Tiene más de %s filas' % format(MAX_FILAS, ',').replace(',', '.'))
+        filas.append(f[:MAX_COLUMNAS])
     return [('CSV', filas)]
 
 

@@ -44,6 +44,14 @@ def nueva():
     }
 
 
+def sociedad_valida(s):
+    """NIF de 9 letras o cifras y carpeta de un solo nivel (sin barras, «..» ni unidad). El NIF va a la consulta
+    a la AEAT y la carpeta se une a la de descargas: lo que no cumpla esto no se usa."""
+    nif, carpeta = str(s.get('nif') or ''), str(s.get('carpeta') or '')
+    return bool(re.fullmatch(r'[A-Z0-9]{9}', nif)) and carpeta == carpeta.strip() and carpeta.strip('. ') != '' \
+        and not re.search(r'[\\/:*?"<>|\x00-\x1f]', carpeta)
+
+
 def cargar():
     if not existe():
         return None
@@ -52,6 +60,7 @@ def cargar():
     base = nueva()
     for k, v in base.items():
         cfg.setdefault(k, v)
+    cfg['sociedades'] = [s for s in cfg['sociedades'] if isinstance(s, dict) and sociedad_valida(s)]
     return cfg
 
 
@@ -136,5 +145,6 @@ def sociedades_existentes(descargas):
         if os.path.isfile(ruta):
             with open(ruta, encoding='utf-8-sig', newline='') as f:
                 filas = list(csv.reader(f, delimiter=';'))
-            return [{'nif': r[0].upper(), 'nombre': r[1], 'carpeta': r[2]} for r in filas[1:] if len(r) >= 3 and r[0]]
+            socs = [{'nif': r[0].strip().upper(), 'nombre': r[1], 'carpeta': r[2]} for r in filas[1:] if len(r) >= 3 and r[0]]
+            return [s for s in socs if sociedad_valida(s)]
     return []

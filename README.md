@@ -44,7 +44,7 @@ Haz doble clic en **Control SII**, en el escritorio:
 
 ```
  Control SII                  │ Control SII ──────────────────────────────
- versión 0.2.8 · solo consulta│   Libros del SII de tus sociedades
+ versión 0.2.9 · solo consulta│   Libros del SII de tus sociedades
                               │
  Trabajo                      │   Carpeta              C:\Users\…\Control SII
    Inicio                     │   Sociedades           4 · desde 07/2017
@@ -61,7 +61,7 @@ Haz doble clic en **Control SII**, en el escritorio:
  q Salir  F1 Ayuda  F5 Refrescar
 ```
 
-Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón. Las opciones que hacen preguntas (comparar, descarga automática y configurar) se abren un momento en la consola normal y al terminar vuelves a la pantalla. Si prefieres el menú de texto de antes: `control-sii --clasico`.
+Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón. Las opciones que hacen preguntas (comparar, descarga automática y configurar) también se contestan ahí: cada pregunta sale con su respuesta propuesta ya puesta, en un campo, con botones Sí / No o como una lista para elegir o marcar. Intro acepta y Esc cancela. Si prefieres el menú de texto de antes: `control-sii --clasico`.
 
 Al abrirse, mira si hay una versión nueva y te ofrece instalarla, y te enseña cómo fue la última descarga. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador (también con `control-sii ayuda`).
 
@@ -137,7 +137,15 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
-- **Actualizaciones**: al abrir el menú se consulta `releases/latest` de la API de GitHub (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva.
+- **Actualizaciones**: al abrir el menú se consulta `releases/latest` de la API de GitHub (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado.
+- **Seguridad**:
+  - Con la AEAT solo hay consultas: no existe código para presentar ni anular nada. La validación TLS del servidor es la normal de Windows.
+  - La clave privada de los certificados nunca se lee, se copia ni se guarda: Windows la usa para la conexión.
+  - El instalador fija las librerías de Python a las que existían cuando se publicó esa versión (`uv tool install --exclude-newer <fecha>`): una versión posterior de una librería no entra sin una versión nueva de Control SII.
+  - PowerShell se lanza por su ruta completa (no se ejecuta un `powershell.exe` dejado en la carpeta actual).
+  - El NIF y la carpeta de cada sociedad se validan antes de usarlos en la consulta y en las rutas.
+  - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
+  - Los libros contables se leen con tope de tamaño, filas y columnas.
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
 - Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 

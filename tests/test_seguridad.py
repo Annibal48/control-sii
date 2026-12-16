@@ -1,0 +1,196 @@
+"""Comprobaciones de la revisión de seguridad. Datos inventados."""
+import csv
+import glob
+import json
+import os
+import re
+import time
+import zipfile
+
+import pytest
+from openpyxl import Workbook
+
+from controlsii import actualizar as A
+from controlsii import config as C
+from controlsii import informe as INF
+from controlsii import libros as L
+from controlsii import programar as P
+from controlsii import sistema
+from controlsii import ui
+import sii_actualizar
+import sii_comun
+import sii_excel
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FORMULA = '=HYPERLINK("http://ejemplo.invalid/x","Pulsa aquí")'
+
+
+def _xml_hojas(ruta):
+    with zipfile.ZipFile(ruta) as z:
+        return ''.join(z.read(n).decode('utf-8') for n in z.namelist() if n.startswith('xl/worksheets/sheet'))
+
+
+# ------------------------------------------------------------------ texto que empieza por «=» en los Excel
+def test_texto_de_la_aeat_no_es_formula_en_el_libro(tmp_path):
+    wb = Workbook()
+    sii_excel._hoja_datos(wb, 'Datos', ['Nombre o Razón Social', 'Nº Serie + Nº Factura', 'Base Imponible'],
+                          [['PROVEEDOR UNO, S.L.', FORMULA, '100,00']], 'FFFFFF',
+                          extra=[('Doble', lambda n, H: '=C%d*2' % n, None)])
+    ruta = tmp_path / 'libro.xlsx'
+    wb.save(ruta)
+    xml = _xml_hojas(ruta)
+    assert 'HYPERLINK' not in xml.split('<f>')[-1] if '<f>' in xml else True
+    assert '<f>C2*2</f>' in xml           # la columna calculada sigue siendo fórmula
+    assert xml.count('<f>') == 1          # y el nº de factura no
+
+
+def test_texto_del_libro_no_es_formula_en_el_informe(tmp_path):
+    wb = Workbook()
+    INF._hoja(wb, 'Proveedores', ['Proveedor', 'Nº factura', 'Total'], [['PROVEEDOR UNO, S.L.', FORMULA, 10.0]],
+              [30, 20, 12], total=[2])
+    ruta = tmp_path / 'informe.xlsx'
+    wb.save(ruta)
+    xml = _xml_hojas(ruta)
+    assert 'HYPERLINK' not in ''.join(re.findall(r'<f>(.*?)</f>', xml))
+    assert 'SUBTOTAL' in xml  # el total sí es una fórmula
+
+
+# ------------------------------------------------------------------ NIF y carpeta de cada sociedad
+@pytest.mark.parametrize('nif, carpeta, valida', [
+    ('B00000001', '01. EMPRESA UNO', True),
+    ('B00000001', '..', False),
+    ('B00000001', '..\\..\\Inicio', False),
+    ('B00000001', 'C:\\Windows', False),
+    ('B00000001', 'sub/carpeta', False),
+    ('B00000001', '', False),
+    ('B00000001', ' EMPRESA', False),
+    ("B0000000'", '01. EMPRESA UNO', False),
+    ('B00000001</sii:NIF>', '01. EMPRESA UNO', False),
+    ('b00000001', '01. EMPRESA UNO', False),
+])
+def test_sociedad_valida(nif, carpeta, valida):
+    assert C.sociedad_valida({'nif': nif, 'carpeta': carpeta}) is valida
+    assert sii_comun.sociedad_valida(nif, carpeta) is valida
+
+
+def test_cargar_descarta_sociedades_no_validas(tmp_path):
+    cfg = C.nueva()
+    cfg['carpeta_datos'] = str(tmp_path)
+    cfg['sociedades'] = [{'nif': 'B00000001', 'nombre': 'EMPRESA UNO, S.L.', 'carpeta': '01. EMPRESA UNO'},
+                         {'nif': 'B00000002', 'nombre': 'MALA, S.L.', 'carpeta': '..\\..\\fuera'}]
+    C.guardar(cfg)
+    assert [s['nif'] for s in C.cargar()['sociedades']] == ['B00000001']
+
+
+def _sociedades_csv(base, filas):
+    os.makedirs(os.path.join(base, C.CONSOLIDADO), exist_ok=True)
+    with open(os.path.join(base, C.CONSOLIDADO, 'SII_Sociedades.csv'), 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f, delimiter=';')
+        w.writerow(C.CAB_SOCIEDADES)
+        w.writerows(filas)
+
+
+def test_carpeta_existente_con_filas_no_validas(tmp_path):
+    _sociedades_csv(str(tmp_path), [['B00000001', 'EMPRESA UNO, S.L.', '01. EMPRESA UNO'],
+                                    ['B00000002', 'MALA, S.L.', '..\\..\\fuera'],
+                                    ['X<1>', 'MALA DOS', '02. MALA']])
+    assert [s['nif'] for s in C.sociedades_existentes(str(tmp_path))] == ['B00000001']
+    sii_actualizar.CD = C.CONSOLIDADO
+    _, socs = sii_actualizar.cargar_sociedades(str(tmp_path))
+    assert [s[0] for s in socs] == ['B00000001']
+
+
+def test_motor_valida_nif_y_carpeta_y_escapa_el_xml():
+    ps1 = open(os.path.join(RAIZ, 'src', 'controlsii', 'motor', 'descargar.ps1'), encoding='utf-8').read()
+    assert "[regex]::Escape($n)" in ps1
+    assert "<sii:NIF>' + (& $esc $n) +" in ps1
+    assert "'^[A-Z0-9]{9}$'" in ps1
+
+
+# ------------------------------------------------------------------ ficheros de contabilidad raros
+def test_libro_que_declara_un_tamano_enorme(tmp_path):
+    """Una hoja que dice ocupar A1:XFD1048576 no se rellena hasta ahí (se leen solo sus celdas)."""
+    wb = Workbook()
+    ws = wb.active
+    for fila in (['Fecha', 'Número factura', 'NIF', 'Base imponible', 'Cuota IVA'],
+                 ['01/11/2026', 'F1', 'B00000001', 100, 21], ['02/11/2026', 'F2', 'B00000001', 200, 42]):
+        ws.append(fila)
+    sano, raro = tmp_path / 'sano.xlsx', tmp_path / 'raro.xlsx'
+    wb.save(sano)
+    with zipfile.ZipFile(sano) as zi, zipfile.ZipFile(raro, 'w', zipfile.ZIP_DEFLATED) as zo:
+        for n in zi.namelist():
+            datos = zi.read(n)
+            if n == 'xl/worksheets/sheet1.xml':
+                datos = re.sub(rb'<dimension ref="[^"]*"\s*/>', b'<dimension ref="A1:XFD1048576"/>', datos)
+                assert b'XFD1048576' in datos
+            zo.writestr(n, datos)
+    t = time.monotonic()
+    hojas = L.leer_tabla(str(raro))
+    assert time.monotonic() - t < 10
+    assert len(hojas[0][1]) == 3 and max(len(f) for f in hojas[0][1]) == 5
+
+
+def test_libro_con_demasiadas_filas(tmp_path, monkeypatch):
+    monkeypatch.setattr(L, 'MAX_FILAS', 2)
+    ruta = tmp_path / 'libro.csv'
+    ruta.write_text('Fecha;Número;NIF\n01/11/2026;F1;B00000001\n02/11/2026;F2;B00000001\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='no parece un libro de IVA'):
+        L.leer_tabla(str(ruta))
+
+
+# ------------------------------------------------------------------ programas y tareas de Windows
+def test_powershell_por_su_ruta_completa():
+    if os.name == 'nt':
+        assert os.path.isabs(sistema.POWERSHELL) and os.path.isfile(sistema.POWERSHELL)
+    for f in glob.glob(os.path.join(RAIZ, 'src', 'controlsii', '*.py')):
+        assert "['powershell'" not in open(f, encoding='utf-8').read(), f
+
+
+def test_hora_de_la_tarea_validada():
+    assert 'T09:30:00' in P._xml({'frecuencia': 'diaria', 'hora': '09:30'}, 'control-sii.exe', 'descargar')
+    with pytest.raises(ValueError):
+        P._xml({'frecuencia': 'diaria', 'hora': '09:00</StartBoundary><Exec>'}, 'control-sii.exe', 'descargar')
+
+
+# ------------------------------------------------------------------ actualización
+def test_actualizar_instala_la_version_ensenada(monkeypatch):
+    lanzado = []
+    monkeypatch.setattr(A.subprocess, 'Popen', lambda args, **k: lanzado.append(args))
+    A.instalar('0.2.9')
+    assert lanzado[-1][0] == sistema.POWERSHELL
+    assert 'releases/download/v0.2.9/instalar.ps1' in lanzado[-1][-1]
+    assert "CONTROLSII_VERSION='0.2.9'" in lanzado[-1][-1]
+    A.instalar("0.2.9'; Remove-Item x")  # una versión con otra cosa no entra en la orden
+    assert 'releases/latest/download/instalar.ps1' in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+
+
+def test_version_de_github_con_nombre_raro(monkeypatch):
+    class R:
+        def __init__(self, d):
+            self.d = json.dumps(d).encode()
+
+        def read(self, *a):
+            return self.d
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.delenv('CONTROLSII_SIN_ACTUALIZAR', raising=False)
+    monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, **k: R({'tag_name': 'v9.9.9[/]', 'body': ''}))
+    assert A.ultima() is None
+    monkeypatch.setattr(A.urllib.request, 'urlopen', lambda *a, **k: R({'tag_name': 'v9.9.9', 'body': '- [/] nota'}))
+    assert A.ultima() == ('9.9.9', '- [/] nota')
+
+
+# ------------------------------------------------------------------ texto con corchetes
+def test_corchetes_en_los_datos_no_paran_el_programa():
+    with ui.capturar(100) as buf:
+        ui.texto('Proveedor [/] raro')
+        ui.aviso('Mensaje de la AEAT [/b] raro')
+        ui.info('[/]')
+        ui.campos([('Fichero', 'C:\\Datos\\[/]libro.csv')])
+        ui.tabla(['Sociedad', 'Estado'], [['EMPRESA [/x]', '[green]✓[/] correcta']])
+    texto = buf.getvalue()
+    assert 'Proveedor [/] raro' in texto and 'EMPRESA [/x]' in texto and '[green]' not in texto

@@ -7,6 +7,13 @@ LIBRO_R, LIBRO_E = 'Facturas recibidas', 'Facturas emitidas'
 
 
 # ---------- lectura / escritura CSV de sociedad (formato de la consulta AEAT) ----------
+def sociedad_valida(nif, carpeta):
+    """NIF de 9 letras o cifras y carpeta de un solo nivel (sin barras, «..» ni unidad), como en config.py."""
+    nif, carpeta = str(nif or ''), str(carpeta or '')
+    return bool(re.fullmatch(r'[A-Z0-9]{9}', nif)) and carpeta == carpeta.strip() and carpeta.strip('. ') != '' \
+        and not re.search(r'[\\/:*?"<>|\x00-\x1f]', carpeta)
+
+
 def leer_csv(path):
     """Devuelve (cabecera, filas) de un CSV ';' UTF-8 con BOM. Si no existe -> (None, [])."""
     if not os.path.exists(path):
@@ -250,11 +257,6 @@ def periodo_desde():
     d = str(config().get('desde') or '%s-01' % config().get('anio_inicial', 2017))
     y, m = (int(x) for x in d.split('-')[:2])
     return max((y, m), (2017, 7))
-
-
-def subsidiarias():
-    """ID interno de la subsidiaria en NetSuite (texto) -> NIF. Solo lo usa la consulta opcional a NetSuite."""
-    return {str(k): v.upper() for k, v in config().get('netsuite_subsidiarias', {}).items() if not str(k).startswith('_')}
 
 
 def nif_anteriores():

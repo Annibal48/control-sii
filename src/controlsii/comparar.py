@@ -7,6 +7,7 @@ from controlsii import cruce as X
 from controlsii import informe as INF
 from controlsii import libros as L
 from controlsii import ui
+from controlsii.ui import escape as _e
 
 ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
 
@@ -14,7 +15,8 @@ ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una
 def _corregir_columnas(fmt):
     """Deja al usuario cambiar la columna de cada dato."""
     cols = fmt.cabecera
-    opciones = ['(no está en el fichero)'] + ['%s   [dim]%s[/]' % (c or '(sin título)', _muestra(fmt, i)) for i, c in enumerate(cols)]
+    opciones = ['(no está en el fichero)'] + ['%s   [dim]%s[/]' % (_e(str(c or '(sin título)')), _e(_muestra(fmt, i)))
+                                             for i, c in enumerate(cols)]
     for campo, (etiq, oblig, _) in L.CAMPOS.items():
         actual = fmt.columnas.get(campo)
         if isinstance(actual, list):
@@ -44,7 +46,7 @@ def _mostrar(fmt):
         if campo not in fmt.columnas and not oblig:
             continue
         ej = ', '.join((v.strftime('%d/%m/%Y') if hasattr(v, 'strftime') else str(v))[:18] for v in fmt.ejemplo(campo))
-        filas.append([etiq, fmt.nombre_columnas(campo) or '[red]no encontrada[/]', ej])
+        filas.append([etiq, _e(fmt.nombre_columnas(campo)) or '[red]no encontrada[/]', _e(ej)])
     ui.tabla(['Dato', 'Columna del fichero', 'Ejemplo'], filas)
 
 
@@ -53,14 +55,14 @@ def _preguntar_valores_libro(fmt):
     valores = fmt.valores_libro()
     conocidos = [(v, l) for v, l in valores.items() if l]
     if conocidos:
-        ui.texto('Columna «%s»:' % fmt.cabecera[fmt.columnas['libro']])
+        ui.texto('Columna «%s»:' % _e(str(fmt.cabecera[fmt.columnas['libro']])))
         for v, l in conocidos:
-            ui.info('  %s → %s' % (v, {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}[l]))
+            ui.info('  %s → %s' % (_e(v), {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}[l]))
     for v, l in valores.items():
         if l:
             continue
         n = sum(1 for f in fmt.filas if fmt.columnas['libro'] < len(f) and str(f[fmt.columnas['libro']]).strip() == v)
-        k = ui.elegir('«%s» (%d filas) es…' % (v, n),
+        k = ui.elegir('«%s» (%d filas) es…' % (_e(v), n),
                       ['Factura emitida (venta o abono a cliente)', 'Factura recibida (compra o abono de proveedor)',
                        'No es una factura (no leer)'], 1)
         fmt.mapa_libro[L.norm_txt(v)] = 'ER-'[k]
@@ -75,9 +77,9 @@ def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
     dudosos = [v for v, (d, _, auto) in asig.items() if d is None]
     if interactivo and (siempre or dudosos):
         ui.texto()
-        ui.texto('Columna «%s»: ¿de qué sociedad es cada valor?' % fmt.cabecera[fmt.columnas['sociedad']])
+        ui.texto('Columna «%s»: ¿de qué sociedad es cada valor?' % _e(str(fmt.cabecera[fmt.columnas['sociedad']])))
         ui.tabla(['', 'En el fichero', 'Filas', 'Sociedad'],
-                 [[i + 1, v, n, nom.get(d, '[dim]no es de mis sociedades[/]' if d == '-' else '[red]¿?[/]')]
+                 [[i + 1, _e(v), n, nom.get(d, '[dim]no es de mis sociedades[/]' if d == '-' else '[red]¿?[/]')]
                   for i, (v, (d, n, _)) in enumerate(asig.items())], justificar={2: 'right'})
         valores = list(asig)
         if dudosos or not ui.si_no('¿Es correcto?', True):
@@ -88,7 +90,7 @@ def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
             for v in cambiar:
                 d = asig[v][0]
                 defecto = next((i + 1 for i, s in enumerate(sociedades) if s['nif'] == d), len(opciones))
-                k = ui.elegir('«%s» es…' % v, opciones, defecto)
+                k = ui.elegir('«%s» es…' % _e(v), opciones, defecto)
                 fmt.mapa_sociedad[L.norm_txt(v)] = sociedades[k]['nif'] if k < len(sociedades) else '-'
         for v, (d, _, _) in asig.items():
             fmt.mapa_sociedad.setdefault(L.norm_txt(v), d or '-')
@@ -114,7 +116,7 @@ def preparar_fichero(ruta, interactivo):
     if not interactivo:
         return None, 'formato nuevo: ábrelo una vez desde el menú («Comparar con mi contabilidad») para indicar sus columnas'
     ui.texto()
-    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (os.path.basename(ruta), fmt.ifila + 1))
+    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (_e(os.path.basename(ruta)), fmt.ifila + 1))
     _mostrar(fmt)
     if fmt.faltan() or not ui.si_no('¿Están bien las columnas?', True):
         _corregir_columnas(fmt)
@@ -174,7 +176,7 @@ def ejecutar(cfg, programada=False, hoy=None):
         fmt, libro = preparar_fichero(ruta, interactivo)
         nombre = os.path.relpath(ruta, raiz_libros)
         if fmt is None:
-            ui.aviso('%s: no se ha leído (%s).' % (nombre, libro))
+            ui.aviso('%s: no se ha leído (%s).' % (_e(nombre), _e(libro)))
             leidos.append({'nif': s['nif'] if s else '', 'fichero': nombre, 'libro': '', 'facturas': 0,
                            'formato': 'no leído', 'avisos': [libro]})
             continue
@@ -185,7 +187,7 @@ def ejecutar(cfg, programada=False, hoy=None):
             confirmados.add(ruta)
             for a in avisos_soc:
                 if a not in vistos:
-                    ui.aviso('%s: %s' % (nombre, a))
+                    ui.aviso('%s: %s' % (_e(nombre), _e(a)))
                     vistos.add(a)
         if s is not None:
             destino = [s]
@@ -195,7 +197,7 @@ def ejecutar(cfg, programada=False, hoy=None):
             destino = sociedades
         else:
             msg = 'está fuera de las carpetas de las sociedades y no tiene columna de sociedad: muévelo a la de su sociedad'
-            ui.aviso('%s: %s.' % (nombre, msg))
+            ui.aviso('%s: %s.' % (_e(nombre), msg))
             leidos.append({'nif': '', 'fichero': nombre, 'libro': '', 'facturas': 0, 'formato': 'no leído', 'avisos': [msg]})
             continue
         for soc in destino:

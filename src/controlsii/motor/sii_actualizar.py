@@ -19,7 +19,7 @@ from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, p
                        leer_zip_aeat, norm_cab, LIBRO_R, LIBRO_E)
 import sii_consolidado as CONS
 import sii_excel as XL
-from sii_comun import carpeta_consolidado, config, nif_anteriores, periodo_desde
+from sii_comun import carpeta_consolidado, config, nif_anteriores, periodo_desde, sociedad_valida
 CD = 'CONSOLIDADO'  # se fija en main() con carpeta_consolidado(--base)
 
 # Los scripts y assets/ están en la misma carpeta.
@@ -44,7 +44,7 @@ def hoy(args):
 
 def cargar_sociedades(base):
     cab, filas = leer_csv(os.path.join(base, CD, 'SII_Sociedades.csv'))
-    return cab or CAB_SOC, filas
+    return cab or CAB_SOC, [f for f in filas if len(f) >= 3 and sociedad_valida(f[0], f[2])]
 
 
 def sociedad(base, nif):

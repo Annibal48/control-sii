@@ -7,6 +7,7 @@ import os
 import pathlib
 import subprocess
 from xml.sax.saxutils import escape, quoteattr
+from controlsii.sistema import POWERSHELL
 
 MODOS = ('siempre', 'incidencias', 'nunca')
 # Identificador de aplicación de Windows PowerShell: siempre está registrado, así que Windows no descarta el aviso.
@@ -102,7 +103,7 @@ def mostrar(titulo, lineas, informe=None, carpeta=None):
         return False
     env = dict(os.environ, CONTROLSII_AVISO=xml_aviso(titulo, lineas, informe, carpeta), CONTROLSII_APPID=_APP_ID)
     try:
-        r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', _PS],
+        r = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', _PS],
                            env=env, capture_output=True, timeout=60,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         return r.returncode == 0

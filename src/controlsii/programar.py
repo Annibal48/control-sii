@@ -1,8 +1,10 @@
 """Tarea programada de Windows que lanza la descarga. Se crea solo para el usuario actual (sin administrador),
 porque los certificados están en su almacén personal."""
 import os
+import re
 import subprocess
 import sys
+from controlsii.sistema import POWERSHELL
 
 CARPETA_TAREA = '\\ControlSII\\'
 NOMBRE_TAREA = 'Control SII'
@@ -19,7 +21,7 @@ def comando():
 
 
 def _ps(script):
-    r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    r = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
                         '[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' + script],
                        capture_output=True, timeout=120, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     return r.returncode, r.stdout.decode('utf-8-sig', 'replace').strip(), r.stderr.decode('utf-8', 'replace').strip()
@@ -32,7 +34,9 @@ def _q(s):
 def _xml(prog, exe, args):
     from xml.sax.saxutils import escape
     from datetime import date
-    f, hora = prog['frecuencia'], prog['hora']
+    f, hora = prog['frecuencia'], str(prog['hora'])
+    if not re.fullmatch(r'([01][0-9]|2[0-3]):[0-5][0-9]', hora):
+        raise ValueError('Hora no válida: %s' % hora)
     if f == 'diaria':
         horario = '<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>'
     elif f == 'semanal':

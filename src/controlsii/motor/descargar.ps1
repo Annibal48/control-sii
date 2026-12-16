@@ -112,7 +112,7 @@ function Get-Certificado([string]$n) {
   # Certificado vigente, con clave privada, cuyo titular es la entidad con ese NIF.
   $ahora = Get-Date
   Get-ChildItem Cert:\CurrentUser\My |
-    Where-Object { $s = $_.Subject; (@($PatronesCert | Where-Object { $s -match ($_ -replace '\{nif\}', $n) }).Count -gt 0) -and $_.HasPrivateKey -and $_.NotAfter -gt $ahora -and $_.NotBefore -le $ahora } |
+    Where-Object { $s = $_.Subject; (@($PatronesCert | Where-Object { $s -match $_.Replace('{nif}', [regex]::Escape($n)) }).Count -gt 0) -and $_.HasPrivateKey -and $_.NotAfter -gt $ahora -and $_.NotBefore -le $ahora } |
     Sort-Object NotAfter -Descending | Select-Object -First 1
 }
 
@@ -147,7 +147,7 @@ function Get-Informadas($cert, [string]$n, [string]$nombre, [string]$ej, [string
     $xml = '<?xml version="1.0" encoding="UTF-8"?>' +
       '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:siiLRC="' + $ns + 'ConsultaLR.xsd" xmlns:sii="' + $ns + 'SuministroInformacion.xsd">' +
       '<soapenv:Header/><soapenv:Body><siiLRC:ConsultaLRFactInformadasProveedor>' +
-      '<sii:Cabecera><sii:IDVersionSii>1.1</sii:IDVersionSii><sii:TitularLRFR><sii:NombreRazon>' + (& $esc $nombre) + '</sii:NombreRazon><sii:NIF>' + $n + '</sii:NIF></sii:TitularLRFR></sii:Cabecera>' +
+      '<sii:Cabecera><sii:IDVersionSii>1.1</sii:IDVersionSii><sii:TitularLRFR><sii:NombreRazon>' + (& $esc $nombre) + '</sii:NombreRazon><sii:NIF>' + (& $esc $n) + '</sii:NIF></sii:TitularLRFR></sii:Cabecera>' +
       '<siiLRC:FiltroConsulta><sii:PeriodoImputacion><sii:EjercicioImputacion>' + $ej + '</sii:EjercicioImputacion><sii:PeriodoImputacion>' + $per + '</sii:PeriodoImputacion></sii:PeriodoImputacion>' +
       $clave + '</siiLRC:FiltroConsulta></siiLRC:ConsultaLRFactInformadasProveedor></soapenv:Body></soapenv:Envelope>'
     $destino = Join-Path $dir ("P_{0}_{1}_{2}.xml" -f $ej, $per, $pag)
@@ -181,9 +181,9 @@ function Get-Informadas($cert, [string]$n, [string]$nombre, [string]$ej, [string
       $idf = $ult.SelectSingleNode("*[local-name()='IDFactura']")
       $em = $idf.SelectSingleNode("*[local-name()='IDEmisorFactura']")
       $clave = '<sii:ClavePaginacion><sii:IDEmisorFactura><sii:NombreRazon>' + (& $esc $em.SelectSingleNode("*[local-name()='NombreRazon']").InnerText) +
-        '</sii:NombreRazon><sii:NIF>' + $em.SelectSingleNode("*[local-name()='NIF']").InnerText + '</sii:NIF></sii:IDEmisorFactura>' +
+        '</sii:NombreRazon><sii:NIF>' + (& $esc $em.SelectSingleNode("*[local-name()='NIF']").InnerText) + '</sii:NIF></sii:IDEmisorFactura>' +
         '<sii:NumSerieFacturaEmisor>' + (& $esc $idf.SelectSingleNode("*[local-name()='NumSerieFacturaEmisor']").InnerText) + '</sii:NumSerieFacturaEmisor>' +
-        '<sii:FechaExpedicionFacturaEmisor>' + $idf.SelectSingleNode("*[local-name()='FechaExpedicionFacturaEmisor']").InnerText + '</sii:FechaExpedicionFacturaEmisor></sii:ClavePaginacion>'
+        '<sii:FechaExpedicionFacturaEmisor>' + (& $esc $idf.SelectSingleNode("*[local-name()='FechaExpedicionFacturaEmisor']").InnerText) + '</sii:FechaExpedicionFacturaEmisor></sii:ClavePaginacion>'
     } catch {
       if (Test-Path $destino) { Remove-Item $destino -Force -ErrorAction SilentlyContinue }
       return ("{0}/{1}: {2}" -f $ej, $per, $_.Exception.GetBaseException().Message)
@@ -285,6 +285,10 @@ try {
   $r = Invoke-Py $a
   if ($r.Codigo -ne 0) { throw "No se han podido calcular los periodos: $($r.Error) $($r.Salida)" }
   $socs = @(Read-Json $fper)
+  # NIF de 9 letras o cifras y carpeta de un solo nivel: el NIF va a la consulta y la carpeta se une a la de descargas
+  $malas = @($socs | Where-Object { -not ($_.nif -cmatch '^[A-Z0-9]{9}$') -or ([string]$_.carpeta) -match '[\\/:*?"<>|]|^\s|\s$|^[.\s]*$' })
+  foreach ($m in $malas) { Write-Log ("Se ignora una sociedad con NIF o carpeta no valida: {0}" -f $m.nif) }
+  $socs = @($socs | Where-Object { $malas -notcontains $_ })
   if ($Nif) { $socs = @($socs | Where-Object { $Nif -contains $_.nif }) }
   Write-Log ("Sociedades: {0}. Periodos a pedir: {1}" -f $socs.Count, (($socs | ForEach-Object { @($_.periodos).Count } | Measure-Object -Sum).Sum))
   Send-Evento 'inicio' @{ sociedades = $socs.Count; log = $LogFile }
