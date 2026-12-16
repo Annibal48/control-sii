@@ -12,6 +12,7 @@ os.environ['SII_CONFIG'] = os.path.join(_TMP, 'appdata', 'ControlSII', 'config.j
 os.environ['CONTROLSII_SIN_ACTUALIZAR'] = '1'
 os.environ['CONTROLSII_SIN_VENTANAS'] = '1'
 os.environ['CONTROLSII_SIN_PAUSA'] = '1'
+os.environ['CONTROLSII_SIN_AVISOS'] = '1'
 os.makedirs(os.path.dirname(os.environ['SII_CONFIG']), exist_ok=True)
 with open(os.environ['SII_CONFIG'], 'w', encoding='utf-8') as f:
     json.dump({'desde': '2017-07', 'sociedades': []}, f)

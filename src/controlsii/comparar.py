@@ -140,7 +140,12 @@ def preparar_fichero(ruta, interactivo):
     return fmt, libro
 
 
+ultimo = None  # resumen del último cruce (para el aviso de Windows)
+
+
 def ejecutar(cfg, programada=False, hoy=None):
+    global ultimo
+    ultimo = None
     hoy = hoy or date.today()
     interactivo = not programada
     rutas = cfg['rutas']
@@ -261,6 +266,7 @@ def ejecutar(cfg, programada=False, hoy=None):
         logs = os.path.join(os.path.dirname(C.ruta_config()), logs)
     os.makedirs(logs, exist_ok=True)
     d = INF.resumen_json(os.path.join(logs, 'ultimo_cruce.json'), res, solo_sii, prov, sociedades, leidos, hoy, excel)
+    ultimo = d
     resumen(d, excel)
     if interactivo and ui.si_no('¿Abro el informe?', True):
         os.startfile(excel)

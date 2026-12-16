@@ -4,6 +4,7 @@ import re
 
 from controlsii import certificados as CERT
 from controlsii import config as C
+from controlsii import notificar as N
 from controlsii import programar as P
 from controlsii import ui
 from controlsii.nif import validar
@@ -198,6 +199,10 @@ def paso_programacion(cfg):
                 nueva['hora'] = '%02d:%02d' % (int(m.group(1)), int(m.group(2) or 0))
                 break
             ui.error('Escribe la hora así: 09:00')
+        avisos = ['Siempre, con el resumen', 'Solo si hay algo que revisar', 'Nunca']
+        a = ui.elegir('¿Te aviso con una notificación de Windows al terminar?', avisos,
+                      N.MODOS.index(cfg.get('aviso', 'siempre')) + 1 if cfg.get('aviso', 'siempre') in N.MODOS else 1)
+        cfg['aviso'] = N.MODOS[a]
         ok, msg = P.crear(nueva)
         if ok:
             ui.ok(f'Programado {P.describir(nueva)}. Próxima descarga: {msg}.')

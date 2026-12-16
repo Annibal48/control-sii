@@ -37,15 +37,20 @@ def cmd_descargar(a):
         return 2
     nifs = [n.upper() for n in (a.nif or [])]
     cod = descarga.ejecutar(cfg, nifs=nifs, todo=a.todo, programada=a.programada)
+    cruce = None
     if _hay_libros(cfg):
         from controlsii import comparar
         if a.programada:
             try:
                 comparar.ejecutar(cfg, programada=True)
+                cruce = comparar.ultimo
             except Exception as e:  # noqa: BLE001 - la descarga ya está hecha; el cruce no debe tumbarla
                 ui.error(f'No se ha podido comparar con la contabilidad: {e}')
         elif ui.si_no('¿Comparar ahora con tu contabilidad?', True):
             comparar.ejecutar(cfg)
+    if a.programada:
+        from controlsii import notificar
+        notificar.avisar(cfg, descarga.ultimo, cruce)
     return cod
 
 

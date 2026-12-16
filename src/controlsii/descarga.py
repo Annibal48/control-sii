@@ -45,6 +45,9 @@ def ruta_resultado(cfg):
     return os.path.join(logs, 'ultimo_resultado.json')
 
 
+ultimo = None  # resultado de la última descarga (para el aviso de Windows)
+
+
 def ejecutar(cfg, nifs=None, todo=False, programada=False):
     """Lanza la descarga y muestra el resumen. Devuelve el código de salida (0 = todo bien)."""
     revisar, profunda = meses_a_revisar(cfg)
@@ -75,6 +78,8 @@ def ejecutar(cfg, nifs=None, todo=False, programada=False):
         e = _leer_estado()
         e['revision_profunda'] = date.today().strftime('%Y-%m')
         _guardar_estado(e)
+    global ultimo
+    ultimo = res
     resumen(res, cfg)
     return cod
 

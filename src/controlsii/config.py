@@ -35,6 +35,7 @@ def nueva():
         'sociedades': [],
         'rutas': {'descargas_aeat': '', 'libros_contables': '', 'informes': '', 'logs': 'logs'},
         'programacion': {'frecuencia': 'manual'},
+        'aviso': 'siempre',  # notificación de Windows tras la descarga automática: siempre, incidencias o nunca
         'revisar_meses': 1,
         'revision_profunda_meses': 12,
         'meses_proveedores': 12,
