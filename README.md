@@ -7,6 +7,8 @@
 
 Lo deja todo en Excel, por sociedad y consolidado, y lo actualiza solo, cada semana, cada día o cada mes.
 
+Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Excel o CSV exportado), lo compara con el SII y te dice qué facturas **no se han enviado**, cuáles se enviaron **con otro importe** y qué facturas de proveedores **no tienes contabilizadas**.
+
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
 ---
@@ -40,12 +42,15 @@ Haz doble clic en **Control SII**, en el escritorio:
 
 ```
   1. Descargar de Hacienda ahora
-  2. Abrir la carpeta de descargas
-  3. Sociedades y certificados
-  4. Cambiar la descarga automática
-  5. Volver a configurar
-  6. Salir
+  2. Comparar con mi contabilidad
+  3. Abrir la carpeta de Control SII
+  4. Sociedades y certificados
+  5. Cambiar la descarga automática
+  6. Volver a configurar
+  7. Salir
 ```
+
+Al abrirse, mira si hay una versión nueva y te ofrece instalarla.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 
@@ -56,6 +61,27 @@ Si programaste la descarga automática, no tienes que hacer nada: el ordenador t
 - **Una vez al mes, una revisión más profunda**: se vuelven a bajar los últimos 12 meses cerrados, para detectar correcciones tardías.
 - **Facturas de proveedores**: siempre los últimos 12 meses.
 
+### Comparar con tu contabilidad
+
+1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra.
+2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad.
+3. En el menú, elige **Comparar con mi contabilidad**.
+
+La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación.
+
+El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
+
+| Resultado | Qué significa |
+|---|---|
+| **Correctas** | está en el SII con los mismos importes (0,02 € de margen) |
+| **Importe distinto** | está en el SII, pero no coincide la cuota o el total |
+| **Pendientes (en plazo)** | no está en el SII, pero aún no han pasado 4 días hábiles |
+| **Fuera de plazo** | no está en el SII y ya han pasado más de 4 días hábiles |
+| **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
+| **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro |
+
+Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
+
 ### Dónde queda todo
 
 ```
@@ -63,8 +89,9 @@ Si programaste la descarga automática, no tienes que hacer nada: el ordenador t
    📁 1. Descargas AEAT\
       📁 00. CONSOLIDADO\     todas las sociedades juntas (SII_Consolidado.xlsx)
       📁 01. EMPRESA A\       libros de cada sociedad (CSV + Excel)
-   📁 2. Libros contables\    (próximamente: aquí dejarás el libro de IVA de tu programa contable)
-   📁 3. Informes\
+   📁 2. Libros contables\
+      📁 01. EMPRESA A\       aquí dejas el libro de IVA de tu programa contable
+   📁 3. Informes\          el resultado de cada comparación
 ```
 
 ## Preguntas frecuentes
@@ -72,6 +99,10 @@ Si programaste la descarga automática, no tienes que hacer nada: el ordenador t
 **Dice «sin certificado».** El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas un gestor de certificados, ábrelo antes de la hora de la descarga.
 
 **Un Excel no se ha actualizado.** Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
+
+**No reconoce mi libro de IVA.** Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Si es un `.xls` antiguo, ábrelo en Excel y guárdalo como `.xlsx`. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
+
+**Me salen muchas «fuera de plazo».** Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han descargado del SII (el aviso te lo indica).
 
 **¿Cómo lo quito?** En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-sii`. Tus descargas no se borran.
 
@@ -84,6 +115,8 @@ Si programaste la descarga automática, no tienes que hacer nada: el ordenador t
 - La conexión con la AEAT se hace con .NET (`src/controlsii/motor/descargar.ps1`), porque Python no puede usar certificados de Windows con clave no exportable: tarjetas, tokens o gestores centralizados.
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
-- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | certificados | programar | estado | abrir | desinstalar]`.
+- **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
+- **Actualizaciones**: al abrir el menú se consulta `releases/latest` de la API de GitHub (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva.
+- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 Licencia MIT.

@@ -36,7 +36,52 @@ def cmd_descargar(a):
         ui.error('No hay ninguna sociedad configurada. Ejecuta: control-sii configurar')
         return 2
     nifs = [n.upper() for n in (a.nif or [])]
-    return descarga.ejecutar(cfg, nifs=nifs, todo=a.todo, programada=a.programada)
+    cod = descarga.ejecutar(cfg, nifs=nifs, todo=a.todo, programada=a.programada)
+    if _hay_libros(cfg):
+        from controlsii import comparar
+        if a.programada:
+            try:
+                comparar.ejecutar(cfg, programada=True)
+            except Exception as e:  # noqa: BLE001 - la descarga ya está hecha; el cruce no debe tumbarla
+                ui.error(f'No se ha podido comparar con la contabilidad: {e}')
+        elif ui.si_no('¿Comparar ahora con tu contabilidad?', True):
+            comparar.ejecutar(cfg)
+    return cod
+
+
+def _hay_libros(cfg):
+    from controlsii import libros
+    raiz = cfg['rutas'].get('libros_contables')
+    if not raiz or not os.path.isdir(raiz):
+        return False
+    return bool(libros.ficheros_sociedad(raiz)) or any(
+        libros.ficheros_sociedad(os.path.join(raiz, s['carpeta'])) for s in cfg['sociedades'])
+
+
+def cmd_cruzar(a):
+    from controlsii import comparar
+    cfg = C.cargar()
+    if cfg is None:
+        ui.error('Control SII aún no está configurado. Ejecuta: control-sii configurar')
+        return 2
+    return comparar.ejecutar(cfg, programada=getattr(a, 'programada', False))
+
+
+def cmd_actualizar(a):
+    from controlsii import actualizar
+    ui.titulo('Buscar actualizaciones')
+    u = actualizar.ultima(timeout=10)
+    if u is None:
+        ui.error('No he podido consultar GitHub (¿sin internet?).')
+        return 1
+    if actualizar._tupla(u[0]) <= actualizar._tupla(__version__):
+        ui.ok(f'Tienes la última versión ({__version__}).')
+        return 0
+    ui.aviso(f'Hay una versión nueva: {u[0]} (tienes la {__version__}).')
+    if ui.si_no('¿Actualizar ahora?', True):
+        actualizar.instalar()
+        ui.texto('Se ha abierto el instalador en otra ventana.')
+    return 0
 
 
 def cmd_certificados(a):
@@ -107,10 +152,14 @@ def cmd_desinstalar(a):
 
 
 def menu():
+    from controlsii import actualizar
+    if actualizar.ofrecer():
+        return 0
     cfg = _cfg_o_asistente()
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
-        ('Abrir la carpeta de descargas', lambda: cmd_abrir(None)),
+        ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),
+        ('Abrir la carpeta de Control SII', lambda: cmd_abrir(None)),
         ('Sociedades y certificados', lambda: cmd_certificados(None)),
         ('Cambiar la descarga automática', lambda: cmd_programar(None)),
         ('Volver a configurar', lambda: cmd_configurar(argparse.Namespace(sin_descarga=True))),
@@ -133,7 +182,7 @@ def main(argv=None):
                 s.reconfigure(encoding='utf-8')
             except (AttributeError, ValueError):
                 pass
-    ap = argparse.ArgumentParser(prog='control-sii', description='Descarga de los libros registro del SII de la AEAT.')
+    ap = argparse.ArgumentParser(prog='control-sii', description='Descarga los libros registro del SII de la AEAT y los compara con tu contabilidad.')
     ap.add_argument('--version', action='version', version=f'control-sii {__version__}')
     sp = ap.add_subparsers(dest='cmd')
     c = sp.add_parser('configurar', help='asistente de configuración')
@@ -142,6 +191,9 @@ def main(argv=None):
     d.add_argument('--nif', nargs='+', help='solo estas sociedades')
     d.add_argument('--todo', action='store_true', help='volver a descargar todos los meses')
     d.add_argument('--programada', action='store_true', help=argparse.SUPPRESS)
+    x = sp.add_parser('cruzar', help='comparar el SII con los libros de IVA de la contabilidad')
+    x.add_argument('--programada', action='store_true', help=argparse.SUPPRESS)
+    sp.add_parser('actualizar', help='buscar e instalar una versión nueva')
     sp.add_parser('certificados', help='sociedades y estado de sus certificados')
     sp.add_parser('programar', help='cambiar la descarga automática')
     sp.add_parser('estado', help='resumen de la configuración')
@@ -151,7 +203,8 @@ def main(argv=None):
     try:
         if not a.cmd:
             return sys.exit(menu())
-        f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'certificados': cmd_certificados,
+        f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
+             'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar}[a.cmd]
         sys.exit(f(a) or 0)
     except (KeyboardInterrupt, EOFError):

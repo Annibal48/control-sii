@@ -1,0 +1,204 @@
+"""«Comparar con mi contabilidad»: lee los libros de IVA de «2. Libros contables», los cruza con el SII y hace el informe."""
+import os
+from datetime import date
+
+from controlsii import config as C
+from controlsii import cruce as X
+from controlsii import informe as INF
+from controlsii import libros as L
+from controlsii import ui
+
+ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
+
+
+def _corregir_columnas(fmt):
+    """Deja al usuario cambiar la columna de cada dato."""
+    cols = fmt.cabecera
+    opciones = ['(no está en el fichero)'] + ['%s   [dim]%s[/]' % (c or '(sin título)', _muestra(fmt, i)) for i, c in enumerate(cols)]
+    for campo, (etiq, oblig, _) in L.CAMPOS.items():
+        actual = fmt.columnas.get(campo)
+        if isinstance(actual, list):
+            actual = actual[0]
+        defecto = 1 if actual is None else actual + 2
+        i = ui.elegir('%s%s' % (etiq, '' if oblig else ' (opcional)'), opciones, defecto)
+        if i == 0:
+            fmt.columnas.pop(campo, None)
+        else:
+            previo = fmt.columnas.get(campo)
+            if isinstance(previo, list) and previo and previo[0] == i - 1:
+                continue  # se deja la suma de columnas detectada
+            fmt.columnas[campo] = [i - 1] if campo in L.MULTIPLES else i - 1
+
+
+def _muestra(fmt, i):
+    for f in fmt.filas:
+        if i < len(f) and f[i] not in (None, ''):
+            v = f[i]
+            return v.strftime('%d/%m/%Y') if hasattr(v, 'strftime') else str(v)[:25]
+    return ''
+
+
+def _mostrar(fmt):
+    filas = []
+    for campo, (etiq, oblig, _) in L.CAMPOS.items():
+        if campo not in fmt.columnas and not oblig:
+            continue
+        ej = ', '.join((v.strftime('%d/%m/%Y') if hasattr(v, 'strftime') else str(v))[:18] for v in fmt.ejemplo(campo))
+        filas.append([etiq, fmt.nombre_columnas(campo) or '[red]no encontrada[/]', ej])
+    ui.tabla(['Dato', 'Columna del fichero', 'Ejemplo'], filas)
+
+
+def preparar_fichero(ruta, interactivo):
+    """Analiza un fichero. Devuelve (Formato, libro) o (None, motivo)."""
+    try:
+        fmt = L.Formato(ruta)
+    except Exception as e:  # noqa: BLE001 - cualquier fallo al leer se cuenta al usuario
+        return None, str(e)
+    libro = fmt.libro_detectado()
+    if fmt.conocido and not fmt.faltan() and libro:
+        return fmt, libro
+    if not interactivo:
+        return None, 'formato nuevo: ábrelo una vez desde el menú («Comparar con mi contabilidad») para indicar sus columnas'
+    ui.texto()
+    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (os.path.basename(ruta), fmt.ifila + 1))
+    _mostrar(fmt)
+    if fmt.faltan() or not ui.si_no('¿Están bien las columnas?', True):
+        _corregir_columnas(fmt)
+        if fmt.faltan():
+            return None, 'faltan columnas obligatorias: ' + ', '.join(L.CAMPOS[k][0] for k in fmt.faltan())
+    if 'libro' not in fmt.columnas:
+        opciones = ['Facturas emitidas (ventas)', 'Facturas recibidas (compras)', 'Las dos: lo indica una columna']
+        defecto = 2 if libro == 'R' else 1
+        k = ui.elegir('¿Qué libro es?', opciones, defecto)
+        if k == 2:
+            cols = ['%s   [dim]%s[/]' % (c or '(sin título)', _muestra(fmt, i)) for i, c in enumerate(fmt.cabecera)]
+            fmt.columnas['libro'] = ui.elegir('¿Qué columna dice si es emitida o recibida?', cols, 1)
+            libro = 'columna'
+        else:
+            libro = 'ER'[k]
+    else:
+        libro = 'columna'
+    fmt.guardar(libro if libro in 'ER' else None)
+    L.recordar_libro(ruta, libro)
+    ui.ok('Formato guardado: la próxima vez se leerá sin preguntar.')
+    return fmt, libro
+
+
+def ejecutar(cfg, programada=False, hoy=None):
+    hoy = hoy or date.today()
+    interactivo = not programada
+    rutas = cfg['rutas']
+    if not programada:
+        ui.titulo('Comparar con mi contabilidad')
+    sociedades = cfg['sociedades']
+    raiz_libros = rutas.get('libros_contables')
+    if not raiz_libros:
+        ui.error('No hay carpeta de libros contables configurada. Vuelve a configurar.')
+        return 2
+    ficheros, facturas, leidos = [], [], []
+    for s in sociedades:
+        carpeta = os.path.join(raiz_libros, s['carpeta'])
+        fs = L.ficheros_sociedad(carpeta)
+        if len(sociedades) == 1:
+            fs += L.ficheros_sociedad(raiz_libros)
+        ficheros += [(s, f) for f in fs]
+    if not ficheros:
+        ui.aviso('No hay ningún libro de IVA en «%s».' % raiz_libros)
+        ui.texto('Exporta de tu programa contable el libro de facturas emitidas y el de recibidas (Excel o CSV)')
+        ui.texto('y déjalos en la carpeta de cada sociedad. Por ejemplo:')
+        ui.texto('  [bold]%s[/]' % os.path.join(raiz_libros, sociedades[0]['carpeta'] if sociedades else '01. SOCIEDAD',
+                                               'Emitidas 2026.xlsx'))
+        if interactivo and os.path.isdir(raiz_libros) and ui.si_no('¿Abro la carpeta?', True):
+            os.startfile(raiz_libros)
+        return 0
+    con_rec = set()
+    for s, ruta in ficheros:
+        fmt, libro = preparar_fichero(ruta, interactivo)
+        nombre = os.path.relpath(ruta, raiz_libros)
+        if fmt is None:
+            ui.aviso('%s: no se ha leído (%s).' % (nombre, libro))
+            leidos.append({'nif': s['nif'], 'fichero': nombre, 'libro': '', 'facturas': 0, 'formato': 'no leído', 'avisos': [libro]})
+            continue
+        fs, avisos = L.extraer(fmt, libro, s['nif'])
+        facturas += fs
+        if any(f['libro'] == 'R' for f in fs):
+            con_rec.add(s['nif'])
+        leidos.append({'nif': s['nif'], 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': len(fs),
+                       'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos})
+        ui.info('%s · %s · %d facturas' % (nombre, ETIQ_LIBRO[libro], len(fs)))
+        for a in avisos[:5]:
+            ui.aviso('   ' + a)
+    if not facturas:
+        ui.aviso('No se ha leído ninguna factura.')
+        return 1
+
+    descargas = rutas['descargas_aeat']
+    try:
+        emi, rec = X.cargar_sii(descargas)
+    except SystemExit:
+        ui.error('Aún no hay datos del SII descargados. Descarga primero de Hacienda.')
+        return 2
+    desde_txt = cfg.get('desde') or C.DESDE_SII
+    desde = date(int(desde_txt[:4]), int(desde_txt[5:7]), 1)
+    festivos = X.festivos_nacionales(range(desde.year, hoy.year + 2))
+    res, solo_sii, cobertura = X.cruzar(facturas, emi, rec, hoy, festivos, desde)
+    try:
+        prov = X.proveedores(descargas, facturas, hoy, con_rec, {s['nif'] for s in sociedades})
+    except SystemExit:
+        prov = []
+    except Exception as e:  # noqa: BLE001
+        ui.aviso('No se han podido revisar las facturas de proveedores: %s' % e)
+        prov = []
+
+    # un libro que casi no casa con el SII suele estar en la carpeta de otra sociedad
+    nom = {s['nif']: s['nombre'] for s in sociedades}
+    por_fichero = {}
+    for r in res:
+        k = (r['nif_tit'], r['origen'].rsplit(' (fila', 1)[0])
+        t = por_fichero.setdefault(k, [0, 0])
+        t[0] += 1
+        t[1] += r['resultado'] in ('OK', 'Importe distinto')
+    for (nif, fich), (n, casadas) in por_fichero.items():
+        if n >= 20 and casadas < n * 0.2:
+            msg = ('%s: solo %d de %d facturas están en el SII de %s. ¿Es el libro de otra sociedad o de un periodo '
+                   'aún no descargado?' % (fich, casadas, n, nom.get(nif, nif).rstrip('.')))
+            ui.aviso(msg)
+            for l in leidos:
+                if l['nif'] == nif and os.path.basename(l['fichero']) == fich:
+                    l['avisos'].append(msg)
+
+    dir_inf = rutas.get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
+    excel = os.path.join(dir_inf, 'Cruce SII-contabilidad %s.xlsx' % hoy.isoformat())
+    try:
+        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy)
+    except PermissionError:
+        from datetime import datetime
+        ui.aviso('El informe de hoy está abierto en Excel: guardo una copia con la hora.')
+        excel = excel.replace('.xlsx', ' %s.xlsx' % datetime.now().strftime('%H%M'))
+        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy)
+    logs = cfg['rutas'].get('logs') or 'logs'
+    if not os.path.isabs(logs):
+        logs = os.path.join(os.path.dirname(C.ruta_config()), logs)
+    os.makedirs(logs, exist_ok=True)
+    d = INF.resumen_json(os.path.join(logs, 'ultimo_cruce.json'), res, solo_sii, prov, sociedades, leidos, hoy, excel)
+    resumen(d, excel)
+    if interactivo and ui.si_no('¿Abro el informe?', True):
+        os.startfile(excel)
+    return 0
+
+
+def resumen(d, excel):
+    t = d['totales']
+    ui.texto()
+    ui.tabla(['', 'Facturas'], [
+        ['Facturas de la contabilidad revisadas', t['facturas']],
+        ['[green]Correctas[/]', t['ok']],
+        ['[yellow]Importe distinto[/]', t['importe_distinto']],
+        ['Pendientes de enviar (en plazo)', t['pendientes_en_plazo']],
+        ['[red]Fuera de plazo[/]', t['fuera_de_plazo']],
+        ['Solo en el SII', t['solo_en_sii']],
+        ['[red]De proveedores que no tenemos[/]', t['proveedores_no_tenemos']],
+    ], justificar={1: 'right'})
+    if t['fuera_de_plazo'] == 0 and t['importe_distinto'] == 0:
+        ui.ok('Todo lo de la contabilidad está en el SII.')
+    ui.texto('Informe: [bold]%s[/]' % excel)
