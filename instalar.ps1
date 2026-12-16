@@ -83,7 +83,8 @@ function Install-ControlSII {
 
   Write-Titulo 'Comprobando tu ordenador'
   if ([Environment]::OSVersion.Platform -ne 'Win32NT') { Stop-Instalacion 'Control SII solo funciona en Windows.' }
-  Write-Ok ("Windows " + [Environment]::OSVersion.Version.Major)
+  $v = [Environment]::OSVersion.Version
+  Write-Ok $(if ($v.Major -eq 10 -and $v.Build -ge 22000) { 'Windows 11' } else { "Windows $($v.Major)" })
 
   # 1. uv
   $uv = Find-Uv
