@@ -1,4 +1,4 @@
-﻿# Instalador de Control SII.
+# Instalador de Control SII.
 #
 #   irm https://github.com/Annibal48/control-sii/releases/latest/download/instalar.ps1 | iex
 #
