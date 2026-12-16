@@ -108,6 +108,14 @@ def test_informe_excel(tmp_path):
     INF.escribir(str(ruta), [fila], [], [], soc, [], {(n, 'E'): ['2026/11']}, date(2026, 12, 16))
     wb = openpyxl.load_workbook(ruta)
     assert wb.sheetnames[:3] == ['Resumen', 'Sin enviar', 'Importe distinto']
-    assert wb['Sin enviar']['C4'].value == 'N1'
+    ws = wb['Sin enviar']
+    assert ws['B2'].value == 'Facturas sin enviar al SII' and ws['B4'].value == 'EUR · Cruce del 16/12/2026'
+    assert ws['D6'].value == 'Nº factura' and ws['D7'].value == 'N1'
+    assert ws['I7'].number_format == '#,##0.00;(#,##0.00);"–"' and ws['I7'].font.name == 'Arial'
+    assert not ws.sheet_view.showGridLines and ws.freeze_panes == 'C7'
+    res = wb['Resumen']
+    total = next(r for r in range(7, res.max_row + 1) if res.cell(r, 2).value == 'Total')
+    assert res.cell(total, 6).value.startswith('=SUBTOTAL(9,F7:F')
+    assert not any(ws.merged_cells.ranges for ws in wb.worksheets)
     d = INF.resumen_json(str(tmp_path / 'r.json'), [fila], [], [], soc, [], date(2026, 12, 16), str(ruta))
     assert d['totales']['fuera_de_plazo'] == 1

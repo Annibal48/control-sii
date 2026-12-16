@@ -8,51 +8,116 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+# Estilo sobrio: Arial, banda de cabecera gris azulado, sin rejilla ni bordes en cada celda,
+# negativos entre paréntesis y ceros como guion. Los colores de la columna de resultado son marcas
+# de estado suaves (tienen significado y el texto lo dice también).
+FUENTE = 'Arial'
 NAVY = '1F3A5F'
-GRIS = '5F6B7A'
-LINEA = Side(style='thin', color='D0D5DD')
-FMT_EUR = '#,##0.00;[Red]-#,##0.00'
+TINTA = '262626'
+GRIS = '6B7280'
+BANDA = PatternFill('solid', fgColor='DCE4ED')
+ARENA = PatternFill('solid', fgColor='EFE7D6')
+REGLA = Side(style='thin', color=NAVY)
+FMT_EUR = '#,##0.00;(#,##0.00);"–"'
+FMT_NUM = '#,##0;(#,##0);"–"'
 FMT_FECHA = 'dd/mm/yyyy'
 COLORES = {'OK': 'E8F1EA', 'Importe distinto': 'FBEBDD', 'FUERA DE PLAZO': 'F6D5D1', 'Pendiente (en plazo)': 'FFF4D6',
            'En el SII solo anulada': 'F6D5D1', 'NO LA TENEMOS': 'F6D5D1', 'No está en nuestro SII': 'F6D5D1',
            'En contabilidad, no enviada al SII': 'FBEBDD'}
 LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
 ORDEN = ['OK', 'Importe distinto', 'Pendiente (en plazo)', 'FUERA DE PLAZO', 'En el SII solo anulada']
+FILA_CAB = 6
 
 
-def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=None):
+def _f(size=9, bold=False, italic=False, color=TINTA):
+    return Font(name=FUENTE, size=size, bold=bold, italic=italic, color=color)
+
+
+def _titulo(ws, titulo, subtitulo, unidades):
+    """Bloque de título en B2:B4, columna A y fila 1 de margen, sin rejilla."""
+    ws.sheet_view.showGridLines = False
+    ws.column_dimensions['A'].width = 2
+    ws.row_dimensions[1].height = 8
+    ws['B2'] = titulo
+    ws['B2'].font = _f(14, bold=True, color=NAVY)
+    if subtitulo:
+        ws['B3'] = subtitulo
+        ws['B3'].font = _f(10, color=GRIS)
+    if unidades:
+        ws['B4'] = unidades
+        ws['B4'].font = _f(9, color=GRIS)
+
+
+def _impresion(ws, ultima_col, fila_cab):
+    ws.page_setup.orientation = 'landscape' if ultima_col > 8 else 'portrait'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_options.horizontalCentered = True
+    ws.page_margins.left = ws.page_margins.right = 0.5
+    ws.page_margins.top = ws.page_margins.bottom = 0.6
+    ws.print_title_rows = '%d:%d' % (fila_cab, fila_cab)
+    ws.oddFooter.left.text = '&A'
+    ws.oddFooter.right.text = 'Página &P de &N'
+    for p in (ws.oddFooter.left, ws.oddFooter.right):
+        p.size, p.font = 8, FUENTE
+
+
+def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=None, unidades=None, total=None,
+          rotulo=None):
+    """Tabla con cabecera en la fila 6 y datos desde la columna B. total: columnas (desde 0) que se suman en una
+    fila final de total, con fórmula."""
     ws = wb.create_sheet(titulo)
-    r0 = 1
-    if nota:
-        ws.cell(1, 1, nota).font = Font(italic=True, color=GRIS, size=9)
-        r0 = 3
-    for j, c in enumerate(cab, 1):
-        cel = ws.cell(r0, j, c)
-        cel.font = Font(bold=True, color=NAVY)
-        cel.border = Border(bottom=Side(style='medium', color=NAVY))
-        cel.alignment = Alignment(vertical='bottom', wrap_text=True)
+    _titulo(ws, rotulo or titulo, nota, unidades)
+    formatos = formatos or {}
+    c0, r0 = 2, FILA_CAB
+    for j, c in enumerate(cab):
+        cel = ws.cell(r0, c0 + j, c)
+        cel.font = _f(bold=True, color=NAVY)
+        cel.fill = BANDA
+        cel.border = Border(bottom=REGLA)
+        cel.alignment = Alignment(vertical='bottom', wrap_text=True,
+                                  horizontal='right' if j in formatos and formatos[j] != FMT_FECHA else 'left')
+    ws.row_dimensions[r0].height = 26
+    cuerpo = _f()
     for i, f in enumerate(filas, r0 + 1):
-        for j, v in enumerate(f, 1):
-            cel = ws.cell(i, j, v)
-            cel.border = Border(bottom=LINEA)
-            fm = (formatos or {}).get(j - 1)
+        for j, v in enumerate(f):
+            cel = ws.cell(i, c0 + j, v)
+            cel.font = cuerpo
+            fm = formatos.get(j)
             if fm:
                 cel.number_format = fm
+                cel.alignment = Alignment(horizontal='right' if fm != FMT_FECHA else 'left')
         if col_estado is not None:
             color = COLORES.get(f[col_estado])
             if color:
-                ws.cell(i, col_estado + 1).fill = PatternFill('solid', fgColor=color)
-    for j, a in enumerate(anchos, 1):
-        ws.column_dimensions[get_column_letter(j)].width = a
-    ws.freeze_panes = ws.cell(r0 + 1, 1)
+                ws.cell(i, c0 + col_estado).fill = PatternFill('solid', fgColor=color)
+    ult = r0 + len(filas)
+    if total and filas:
+        rt = ult + 1
+        for j in range(len(cab)):
+            cel = ws.cell(rt, c0 + j)
+            cel.font = _f(bold=True, color=NAVY)
+            cel.fill = ARENA
+            cel.border = Border(top=REGLA, bottom=Side(style='double', color=NAVY))
+            if j in total:
+                col = get_column_letter(c0 + j)
+                cel.value = '=SUBTOTAL(9,%s%d:%s%d)' % (col, r0 + 1, col, ult)
+                cel.number_format = formatos.get(j, FMT_NUM)
+                cel.alignment = Alignment(horizontal='right')
+        ws.cell(rt, c0, 'Total')
+    for j, a in enumerate(anchos):
+        ws.column_dimensions[get_column_letter(c0 + j)].width = a
+    ws.freeze_panes = ws.cell(r0 + 1, c0 + 1)
     if filas:
-        ws.auto_filter.ref = '%s:%s' % (ws.cell(r0, 1).coordinate, ws.cell(r0 + len(filas), len(cab)).coordinate)
-    ws.sheet_view.showGridLines = False
+        ws.auto_filter.ref = '%s:%s' % (ws.cell(r0, c0).coordinate, ws.cell(ult, c0 + len(cab) - 1).coordinate)
+    _impresion(ws, len(cab) + 1, r0)
     return ws
 
 
 def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
     nom = {s['nif']: s['nombre'] for s in sociedades}
+    uds = 'EUR · Cruce del %s' % hoy.strftime('%d/%m/%Y')
     wb = Workbook()
     wb.remove(wb.active)
 
@@ -81,8 +146,10 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
     _hoja(wb, 'Resumen', ['Sociedad', 'NIF', 'Libro', 'Meses revisados', 'Facturas en contabilidad', 'Correctas',
                           'Importe distinto', 'Pendientes (en plazo)', 'Fuera de plazo', 'Solo en el SII',
                           'De proveedores que no tenemos', 'Importe de esas facturas'],
-          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 14, 15], {11: FMT_EUR},
-          nota='Cruce del %s entre lo que la AEAT tiene en el SII y el libro de IVA de la contabilidad.' % hoy.strftime('%d/%m/%Y'))
+          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 14, 15],
+          {4: FMT_NUM, 5: FMT_NUM, 6: FMT_NUM, 7: FMT_NUM, 8: FMT_NUM, 9: FMT_NUM, 10: FMT_NUM, 11: FMT_EUR},
+          nota='Lo que la AEAT tiene en el SII comparado con el libro de IVA de la contabilidad.', unidades=uds,
+          total=range(4, 12), rotulo='Cruce SII y contabilidad')
 
     cab = ['Sociedad', 'Libro', 'Nº factura', 'Fecha', 'Fecha contable', 'NIF', 'Nombre', 'Base', 'Cuota', 'Total',
            'Resultado', 'Detalle', 'Periodo SII', 'Base SII', 'Cuota SII', 'Total SII', 'Estado AEAT', 'Origen']
@@ -98,16 +165,19 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         return [linea(r) for r in res if r['resultado'] in estados]
 
     _hoja(wb, 'Sin enviar', cab, sel('FUERA DE PLAZO', 'En el SII solo anulada', 'Pendiente (en plazo)'), an, fm, 10,
-          nota='Facturas de la contabilidad que no están en el SII. Plazo: 4 días hábiles.')
+          nota='Facturas de la contabilidad que no están en el SII. Plazo: 4 días hábiles.', unidades=uds,
+          rotulo='Facturas sin enviar al SII')
     _hoja(wb, 'Importe distinto', cab, sel('Importe distinto'), an, fm, 10,
-          nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €).')
+          nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €).', unidades=uds,
+          rotulo='Facturas con importe distinto')
     _hoja(wb, 'Solo en el SII', ['Sociedad', 'Libro', 'Periodo', 'Nº factura', 'Fecha', 'NIF', 'Nombre', 'Base', 'Cuota',
                                  'Total', 'Estado AEAT', 'Estado cuadre'],
           [[nom.get(r['NIF_Titular'], r['NIF_Titular']), LIBRO[r['libro']], r['periodo'], r['Num_Factura'], r['fexp'],
             r['Contraparte_ID'], r['Contraparte_Nombre'], r['base'], r['cuota'], r['total'], r['Estado'], r['Estado_Cuadre']]
            for r in sorted(solo_sii, key=lambda r: (r['NIF_Titular'], r['libro'], r['periodo'], r['Num_Factura']))],
           [28, 10, 9, 18, 11, 12, 30, 12, 12, 12, 12, 16], {4: FMT_FECHA, 7: FMT_EUR, 8: FMT_EUR, 9: FMT_EUR},
-          nota='Registros del SII de los meses que cubre el libro contable que no se han encontrado en la contabilidad.')
+          nota='Registros del SII de los meses que cubre el libro contable que no se han encontrado en la contabilidad.',
+          unidades=uds, rotulo='Facturas que solo están en el SII')
     _hoja(wb, 'Proveedores', ['Sociedad', 'Proveedor', 'NIF proveedor', 'Nº factura', 'Fecha', 'Total', 'Días',
                               'Resultado', 'Nuestro nº', 'Nuestro total', 'Periodo', 'Estado de cuadre AEAT'],
           [[nom.get(p['nif_t'], p['nif_t']), p['Proveedor'], p['nif_p'], p['num'], p['fexp'], p['total'], p['dias'],
@@ -116,30 +186,40 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
            for p in sorted(prov, key=lambda p: (p['resultado'] not in ('NO LA TENEMOS', 'No está en nuestro SII'),
                                                 p['nif_t'], p['fexp'] or date.min))],
           [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20], {4: FMT_FECHA, 5: FMT_EUR, 9: FMT_EUR}, col_estado=7,
-          nota='Facturas que los proveedores han declarado a nombre de tus sociedades y que la AEAT aún no ha podido casar.')
-    _hoja(wb, 'Todas', cab, [linea(r) for r in res], an, fm, 10)
+          nota='Facturas que los proveedores han declarado a nombre de tus sociedades y que la AEAT aún no ha podido casar.',
+          unidades=uds, rotulo='Facturas declaradas por los proveedores')
+    _hoja(wb, 'Todas', cab, [linea(r) for r in res], an, fm, 10, nota='Todas las facturas del libro contable revisadas.',
+          unidades=uds, rotulo='Todas las facturas')
     _hoja(wb, 'Libros leídos', ['Sociedad', 'Fichero', 'Libro', 'Facturas', 'Formato', 'Avisos'],
           [[nom.get(f['nif'], f['nif']), f['fichero'], f['libro'], f['facturas'], f['formato'], ' | '.join(f['avisos'])]
-           for f in ficheros], [28, 40, 12, 10, 16, 80])
+           for f in ficheros], [28, 40, 12, 10, 16, 80], {3: FMT_NUM},
+          nota='Ficheros de la carpeta de libros contables y cómo se han leído.', unidades=uds, rotulo='Libros leídos')
     ws = wb.create_sheet('Léeme')
-    for i, t in enumerate([
-            'Cómo leer este informe', '',
-            'Correctas: la factura de la contabilidad está en el SII con los mismos importes (tolerancia 0,02 €).',
-            'Importe distinto: está en el SII, pero la cuota o el total no coinciden.',
-            'Pendientes (en plazo): no están en el SII, pero aún no han pasado 4 días hábiles desde la fecha de la factura '
-            '(emitidas) o desde la fecha contable (recibidas; si el libro no la trae, desde la fecha de la factura).',
-            'Fuera de plazo: no están en el SII y ya han pasado más de 4 días hábiles.',
-            'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
-            'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
-            'ni en el SII ni en el libro de recibidas.', '',
-            'Emparejamiento: por sociedad, nº de factura (sin espacios ni signos) y, en recibidas, NIF del proveedor.',
-            'Se detectan retenciones de IRPF (total neto) e IVA autoliquidado (la contabilidad sin cuota y el SII con ella).',
-            'Los días hábiles descuentan los fines de semana y las fiestas nacionales (no las autonómicas ni locales).',
-            'Generado por Control SII (https://github.com/Annibal48/control-sii).'], 1):
-        c = ws.cell(i, 1, t)
-        c.font = Font(bold=True, color=NAVY, size=13) if i == 1 else Font(color='333333')
-    ws.column_dimensions['A'].width = 130
-    ws.sheet_view.showGridLines = False
+    _titulo(ws, 'Cómo leer este informe', 'Control SII · https://github.com/Annibal48/control-sii', uds)
+    textos = [
+        'Correctas: la factura de la contabilidad está en el SII con los mismos importes (tolerancia 0,02 €).',
+        'Importe distinto: está en el SII, pero la cuota o el total no coinciden.',
+        'Pendientes (en plazo): no están en el SII, pero aún no han pasado 4 días hábiles desde la fecha de la factura '
+        '(emitidas) o desde la fecha contable (recibidas; si el libro no la trae, desde la fecha de la factura).',
+        'Fuera de plazo: no están en el SII y ya han pasado más de 4 días hábiles.',
+        'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
+        'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
+        'ni en el SII ni en el libro de recibidas.', '',
+        'Emparejamiento: por sociedad, nº de factura (sin espacios ni signos) y, en recibidas, NIF del proveedor.',
+        'Se detectan retenciones de IRPF (total neto) e IVA autoliquidado (la contabilidad sin cuota y el SII con ella).',
+        'Los días hábiles descuentan los fines de semana, las fiestas nacionales y las que hayas añadido en '
+        'festivos_adicionales.txt.', '',
+        'La columna Resultado lleva un fondo suave según el caso: verde, correcta; amarillo, pendiente en plazo; '
+        'naranja, importe distinto; rojo, fuera de plazo o que no tenemos. El texto dice lo mismo, por si se imprime '
+        'en blanco y negro.',
+        'Importes en euros; los negativos van entre paréntesis y los ceros como guion.']
+    for i, t in enumerate(textos, FILA_CAB):
+        c = ws.cell(i, 2, t)
+        c.font = _f()
+        c.alignment = Alignment(wrap_text=True, vertical='top')
+    ws.column_dimensions['B'].width = 120
+    _impresion(ws, 2, FILA_CAB)
+    ws.print_title_rows = None
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     wb.save(ruta)
 
