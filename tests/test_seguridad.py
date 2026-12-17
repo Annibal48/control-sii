@@ -241,6 +241,8 @@ def test_actualizar_instala_la_version_ensenada(monkeypatch):
     assert lanzado[-1][0] == sistema.POWERSHELL
     assert 'irm %s | iex' % URL_029 in lanzado[-1][-1]
     assert "CONTROLSII_VERSION='0.2.9'" in lanzado[-1][-1]
+    # al terminar se abre la versión nueva y la ventana del instalador se cierra sola; si falla, se queda abierta
+    assert 'if ($env:CONTROLSII_ABIERTO) { Start-Sleep' in lanzado[-1][-1] and 'pause' in lanzado[-1][-1]
     A.instalar('0.2.9', URL_029 + "; Remove-Item x")  # una dirección con otra cosa no entra en la orden
     assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
     A.instalar('0.3.0', URL_029)  # ni el instalador de otra versión
@@ -294,3 +296,11 @@ def test_corchetes_en_los_datos_no_paran_el_programa():
         ui.tabla(['Sociedad', 'Estado'], [['EMPRESA [/x]', '[green]✓[/] correcta']])
     texto = buf.getvalue()
     assert 'Proveedor [/] raro' in texto and 'EMPRESA [/x]' in texto and '[green]' not in texto
+
+
+def test_el_instalador_abre_la_version_nueva_al_actualizar():
+    """Desde el programa (CONTROLSII_SIN_ASISTENTE) y si ya estaba instalado, abre la versión nueva y lo indica."""
+    ps1 = open(os.path.join(RAIZ, 'instalar.ps1'), encoding='utf-8').read()
+    paso = ps1[ps1.index('if ($env:CONTROLSII_SIN_ASISTENTE) {'):ps1.index('# 6. asistente')]
+    assert 'if ($habia)' in paso and 'Start-Process -FilePath $exe' in paso and "$env:CONTROLSII_ABIERTO = '1'" in paso
+    assert ps1.index('Control SII actualizado') < ps1.index('Start-Process -FilePath $exe')  # solo tras instalar bien

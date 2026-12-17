@@ -150,8 +150,18 @@ function Install-ControlSII {
     Write-Nota "Puedes abrir el programa escribiendo control-sii en PowerShell."
   }
 
-  # 5. asistente
-  if ($env:CONTROLSII_SIN_ASISTENTE) { return }
+  # 5. actualizacion desde el programa (CONTROLSII_SIN_ASISTENTE): el programa se ha cerrado para dejarse
+  # sustituir; se abre la version nueva en su ventana y esta ventana sabe que todo ha ido bien.
+  if ($env:CONTROLSII_SIN_ASISTENTE) {
+    if ($habia) {
+      Write-Nota 'Abriendo la version nueva...'
+      Start-Process -FilePath $exe -WorkingDirectory $env:USERPROFILE
+      $env:CONTROLSII_ABIERTO = '1'
+    }
+    return
+  }
+
+  # 6. asistente
   Write-Host ''
   if ($habia -and (Test-Path "$env:APPDATA\ControlSII\config.json")) {
     Write-Ok 'Ya estaba configurado: se mantiene tu configuracion.'

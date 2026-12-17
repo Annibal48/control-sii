@@ -67,8 +67,12 @@ def instalar(version=None, instalador=None):
         m = re.fullmatch(_URL_INSTALADOR, str(instalador or ''))
         if m and m.group(1) == version:
             url = instalador
+    # El instalador abre la versión nueva al terminar (instalar.ps1, paso 5) y avisa con CONTROLSII_ABIERTO: entonces
+    # esta ventana se cierra sola; si no, se queda abierta con el mensaje de lo que ha fallado.
     cmd = ("$env:CONTROLSII_SIN_ASISTENTE='1'; %sirm %s | iex; "
-           "Write-Host ''; Write-Host 'Listo. Ya puedes abrir Control SII de nuevo.'; pause") % (fija, url)
+           "if ($env:CONTROLSII_ABIERTO) { Start-Sleep -Seconds 3 } else { Write-Host ''; "
+           "Write-Host 'No se ha podido terminar: lee el mensaje de arriba. Puedes abrir Control SII desde el "
+           "escritorio.'; pause }") % (fija, url)
     subprocess.Popen([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd],
                      creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
 
@@ -84,7 +88,7 @@ def ofrecer():
     lineas = [l.strip() for l in notas.splitlines() if l.strip().startswith(('-', '*'))][:6]
     for l in lineas:
         ui.info('  ' + ui.escape(l.lstrip('-* ').replace('**', '')))
-    if ui.si_no('¿Actualizar ahora? (se cierra el programa y se abre el instalador)', True):
+    if ui.si_no('¿Actualizar ahora? (se cierra, se instala la nueva y se vuelve a abrir sola)', True):
         instalar(version, instalador)
         return True
     return False
