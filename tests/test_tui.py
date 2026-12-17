@@ -42,6 +42,7 @@ def test_inicio_y_ayuda(tmp_path, monkeypatch):
             await pilot.pause(0.2)
             assert app.query_one('#paneles').current == 'ayuda'
             assert 'Qué hace Control SII' in _texto(app, '#tema')
+            assert 'Álvaro Villasclaras · licencia MIT' in _texto(app, '#tema')
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
 

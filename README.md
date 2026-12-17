@@ -150,4 +150,4 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
 - Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
-Licencia MIT.
+Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.

@@ -7,6 +7,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
+from controlsii import __version__
 from controlsii import config as C
 from controlsii import ui
 
@@ -35,7 +36,9 @@ Descarga de la sede de la AEAT lo que Hacienda tiene registrado en el SII de cad
 Si además dejas el libro de IVA de tu contabilidad, lo compara con el SII y te dice qué facturas no se
 han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 
-[bold]Solo consulta[/]: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad."""),
+[bold]Solo consulta[/]: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad.
+
+[grey62]Control SII {__version__} · hecho por Álvaro Villasclaras · licencia MIT[/]"""),
 
         ('El menú, opción por opción', """
 [bold]Inicio[/]                         carpeta, sociedades y cómo fue la última descarga.

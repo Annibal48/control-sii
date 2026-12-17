@@ -4,6 +4,7 @@ version = "0.2.11"
 description = "Descarga de la AEAT los libros registro del SII de tus sociedades y los compara con tu contabilidad."
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "Álvaro Villasclaras" }]
 requires-python = ">=3.10"
 dependencies = [
   "openpyxl>=3.1",
