@@ -13,6 +13,19 @@ Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Ex
 
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
+## En qué se diferencia
+
+Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEAT: son módulos de un ERP concreto (como los de [Odoo](https://github.com/OCA/l10n-spain) o Tryton) o librerías para programadores en Python, PHP, .NET o Node. Control SII hace el camino contrario: **consulta lo que Hacienda tiene registrado y lo compara con tu contabilidad**.
+
+| | Módulos de ERP y librerías SII | Control SII |
+|---|---|---|
+| **Para qué** | Enviar facturas al SII | Consultar el SII y cuadrarlo con la contabilidad |
+| **Programa contable** | Solo el ERP del módulo | Cualquiera: basta un Excel o CSV del libro de IVA |
+| **Quién lo usa** | Un programador lo integra | El departamento fiscal lo instala con una línea, sin permisos de administrador |
+| **Facturas que tus proveedores han declarado** | Rara vez | Las descarga y avisa de las que no tienes contabilizadas |
+| **Varias sociedades** | Una por instalación o configuración | Todas a la vez, con consolidado y cruce intragrupo |
+| **Riesgo al probarlo** | Puede presentar o modificar registros | Ninguno: solo consulta |
+
 ---
 
 ## Instalación (2 minutos)
