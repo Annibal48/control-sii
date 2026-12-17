@@ -1,0 +1,401 @@
+"""Capturas de la ventana para el README, con un grupo de sociedades inventado.
+
+    uv run python herramientas/capturas.py
+
+Monta en una carpeta temporal un grupo de ocho sociedades que no existen, con sus facturas del año. Sus NIF llevan el
+código de provincia 00, que Hacienda no asigna. Pide los datos de cada pantalla a la API real de la ventana
+(src/controlsii/ventana/api.py), los pone en una copia de la ventana y la fotografía con Edge sin abrirla en pantalla.
+Deja los PNG en docs/capturas. Los certificados también son inventados: no se mira ninguno del ordenador.
+"""
+import json
+import os
+import random
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import date, timedelta
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEMO = tempfile.mkdtemp(prefix='control-sii-demo-')
+os.environ['SII_CONFIG'] = os.path.join(DEMO, 'config.json')  # nada del Control SII del ordenador
+sys.path.insert(0, os.path.join(RAIZ, 'src'))
+sys.path.insert(0, os.path.join(RAIZ, 'src', 'controlsii', 'motor'))
+
+from controlsii import certificados as CERT  # noqa: E402
+from controlsii import config as C  # noqa: E402
+from controlsii.ventana import WEB  # noqa: E402
+from controlsii.ventana import api as A  # noqa: E402
+from sii_comun import escribir_csv, num_factura_norm  # noqa: E402
+from sii_consolidado import CAB_EMI, CAB_REC  # noqa: E402
+
+C.DIR_APP = os.path.join(DEMO, 'app')  # perfiles y estado, tampoco los del ordenador
+SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'intragrupo', 'sociedades']
+HOY = date.today()
+CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
+MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
+ANIO = CERRADO.year
+rnd = random.Random(2026)
+
+
+def cif(letra, siete):
+    """CIF con el dígito de control bien calculado (como tests/conftest.py)."""
+    pares = sum(int(siete[i]) for i in (1, 3, 5))
+    impares = sum(sum(divmod(int(siete[i]) * 2, 10)) for i in (0, 2, 4, 6))
+    return '%s%s%d' % (letra, siete, (10 - (pares + impares) % 10) % 10)
+
+
+# nombre, NIF y prefijo de sus facturas; Canarias no está en el SII de la AEAT (lleva el IGIC)
+GRUPO = [('Arbea Corporación, S.L.', cif('B', '0010001'), 'C-%d-%04d'),
+         ('Arbea Logística, S.L.', cif('B', '0010002'), 'L-%d-%04d'),
+         ('Arbea Distribución, S.L.', cif('B', '0010003'), 'D%02d/%05d'),
+         ('Arbea Inmuebles, S.L.', cif('B', '0010004'), 'INM-%d-%03d'),
+         ('Arbea Ingeniería, S.L.', cif('B', '0010005'), 'ING%02d-%04d'),
+         ('Arbea Agro, S.L.', cif('B', '0010006'), 'AG-%02d-%04d'),
+         ('Arbea Servicios Digitales, S.L.', cif('B', '0010008'), 'SD%d-%04d'),
+         ('Arbea Canarias, S.L.', cif('B', '0010007'), None)]
+CLIENTES = ['Hiper Ribera, S.A.', 'Comercial Valdivia, S.L.', 'Restauración Montesa, S.L.', 'Supermercados Alfaro, S.L.',
+            'Ferretería Lozoya, S.L.', 'Exportaciones Tormes, S.L.', 'Hoteles Saler, S.A.', 'Distribuciones Jalón, S.L.',
+            'Construcciones Albarracín, S.A.', 'Bodegas Peñaflor, S.L.']
+PROVEEDORES = ['Transportes Valdemar, S.A.', 'Suministros Industriales Ebro, S.L.', 'Mantenimientos Olmedo, S.L.',
+               'Asesores Castell, S.L.P.', 'Limpiezas Brillante, S.L.', 'Gráficas Montes, S.A.', 'Talleres Alcázar, S.L.',
+               'Software Abeto, S.L.', 'Telecom Cierzo, S.A.', 'Combustibles Moncayo, S.L.', 'Arrendamientos Vega, S.L.',
+               'Seguridad Atalaya, S.L.']
+NIF_EXT = {n: cif('A' if n.endswith('S.A.') else 'B', '002%04d' % i) for i, n in enumerate(CLIENTES + PROVEEDORES, 1)}
+
+
+def numero(fmt, n):
+    return fmt % (ANIO % 100 if '%02d' in fmt else ANIO, n)
+
+
+def importe(tipico):
+    base = round(min(max(rnd.lognormvariate(0, 0.8) * tipico, 90), tipico * 12), 2)
+    tipo = 0.21 if rnd.random() < 0.88 else 0.10
+    cuota = round(base * tipo, 2)
+    return base, cuota, round(base + cuota, 2)
+
+
+def dia(mes, d=None):
+    d = d or rnd.randint(2, 28)
+    return date(ANIO, mes, d)
+
+
+def fila(cab, **v):
+    return [str(v.get(c, '')) for c in cab]
+
+
+def datos():
+    """Escribe la configuración, el consolidado, la última descarga y la última comparación del grupo inventado."""
+    cfg = C.nueva()
+    cfg['carpeta_datos'] = os.path.join(DEMO, 'Control SII')
+    cfg['sociedades'] = [{'nif': nif, 'nombre': nom, 'carpeta': '%02d. %s' % (i, nom.split(',')[0].upper())}
+                         for i, (nom, nif, _) in enumerate(GRUPO, 1)]
+    cfg['programacion'] = {'frecuencia': 'semanal', 'dia': 0, 'hora': '09:00'}
+    _, cfg['rutas'] = C.preparar_carpeta(cfg['carpeta_datos'])
+    cfg['rutas']['logs'] = os.path.join(DEMO, 'logs')
+    os.makedirs(cfg['rutas']['logs'], exist_ok=True)
+    cons = os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO)
+    emi, rec, cuenta = [], [], {}
+    sig = {nif: 0 for _, nif, _ in GRUPO}
+
+    def emitir(i, cliente, cliente_nif, mes, base_tipica, d=None, estado='Correcta', fija=None):
+        nom, nif, fmt = GRUPO[i]
+        sig[nif] += 1
+        num = numero(fmt, sig[nif])
+        fexp = dia(mes, d)
+        if fija:  # servicios intragrupo: la misma cuota cada mes
+            base, cuota = fija, round(fija * 0.21, 2)
+            total = round(base + cuota, 2)
+        else:
+            base, cuota, total = importe(base_tipica)
+        emi.append(fila(CAB_EMI, ID='E%d' % len(emi), Sociedad=nom, NIF_Titular=nif, Ejercicio=ANIO, Periodo='%02d' % mes,
+                        Num_Factura=num, Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=fexp.isoformat(),
+                        Fecha_Presentacion=(fexp + timedelta(days=rnd.randint(1, 3))).isoformat(),
+                        Contraparte_ID=cliente_nif, Contraparte_Nombre=cliente, Tipo_Factura='F1', Base_Total=base,
+                        Cuota_Repercutida=cuota, Total_Factura=total, Estado=estado))
+        cuenta[nif] = cuenta.get(nif, 0) + 1
+        return num, fexp, base, cuota, total
+
+    def recibir(i, prov, prov_nif, mes, num, fexp, base, cuota, total, estado='Correcta'):
+        nom, nif, _ = GRUPO[i]
+        rec.append(fila(CAB_REC, ID='R%d' % len(rec), Sociedad=nom, NIF_Titular=nif, Ejercicio=ANIO, Periodo='%02d' % mes,
+                        Num_Factura=num, Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=fexp.isoformat(),
+                        Fecha_Presentacion=(fexp + timedelta(days=rnd.randint(2, 4))).isoformat(),
+                        Contraparte_ID=prov_nif, Contraparte_Nombre=prov, Tipo_Factura='F1', ISP='N', Base_Total=base,
+                        Cuota_Soportada=cuota, Total_Factura=total, Estado=estado))
+        cuenta[nif] = cuenta.get(nif, 0) + 1
+
+    operativas = [1, 2, 3, 4, 5, 6]  # las que venden fuera del grupo (por índice en GRUPO)
+    tipica = {1: 2400, 2: 1800, 3: 9000, 4: 6500, 5: 1500, 6: 3200}
+    for mes in MESES:
+        for i in operativas:
+            for _ in range(rnd.randint(14, 34)):
+                c = rnd.choice(CLIENTES)
+                estado = 'Aceptada con errores' if rnd.random() < 0.01 else 'Correcta'
+                emitir(i, c, NIF_EXT[c], mes, tipica[i], estado=estado)
+        for i in [0] + operativas:
+            for _ in range(rnd.randint(10, 26)):
+                p = rnd.choice(PROVEEDORES)
+                num = '%s-%d' % (p[:3].upper(), rnd.randint(1000, 99999))
+                fexp = dia(mes)
+                recibir(i, p, NIF_EXT[p], mes, num, fexp, *importe(900))
+        # servicios de la sociedad cabecera a las demás y transportes de Logística a Distribución, con algún descuadre
+        for j in operativas:
+            num, fexp, base, cuota, total = emitir(0, GRUPO[j][0], GRUPO[j][1], mes, 0, d=28, fija=4500 + 1250 * j)
+            if (j, mes) == (5, 9):
+                continue  # Agro no tiene la de septiembre: «Solo emitida»
+            if (j, mes) == (3, 6):
+                cuota = round(cuota / 2, 2)  # la receptora la tiene con otro IVA: «Importe distinto»
+            if (j, mes) == (4, 3):
+                fexp = fexp + timedelta(days=2)  # «Fecha distinta»
+            recibir(j, GRUPO[0][0], GRUPO[0][1], mes, num, fexp, base, cuota, round(base + cuota, 2))
+        num, fexp, base, cuota, total = emitir(1, GRUPO[2][0], GRUPO[2][1], mes, 7000, d=15)
+        recibir(2, GRUPO[1][0], GRUPO[1][1], mes, '%02d/%04d' % (ANIO % 100, 900 + mes) if mes == 9 else num,
+                fexp, base, cuota, total)  # septiembre, con otro número: «Número distinto»
+    recibir(6, GRUPO[0][0], GRUPO[0][1], 9, 'C-%d-0999' % ANIO, dia(9, 29), 1250.0, 262.5, 1512.5)  # «Solo recibida»
+    escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
+    escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
+    hasta = '%d/%02d' % (ANIO, CERRADO.month)
+    descarga = (HOY - timedelta(days=2)).strftime('%d/%m/%Y')
+    filas = []
+    for i, (nom, nif, fmt) in enumerate(GRUPO, 1):
+        if fmt is None:
+            continue
+        rec_hasta, emi_hasta = hasta, hasta
+        if nif == GRUPO[5][1]:  # Agro va atrasada
+            rec_hasta, emi_hasta = '%d/%02d' % (ANIO, CERRADO.month - 1), '%d/%02d' % (ANIO, CERRADO.month - 2)
+        filas.append([nif, nom, str(i), rec_hasta, '', descarga, emi_hasta, '', descarga])
+    escribir_csv(os.path.join(cons, 'SII_Sociedades.csv'), C.CAB_SOCIEDADES, filas)
+    C.guardar(cfg)
+    cfg = C.cargar()
+    # la última descarga (hace dos días, a las 9:00)
+    estados = {GRUPO[5][1]: 'CON ERRORES', GRUPO[7][1]: 'NO ESTA EN EL SII'}
+    res = {'fecha': '%sT09:00:41' % (HOY - timedelta(days=2)).isoformat(), 'error_general': '',
+           'sociedades': [{'sociedad': nom, 'nif': nif, 'estado': estados.get(nif, 'OK'),
+                           'registros': 0 if fmt is None else rnd.randint(60, 240)} for nom, nif, fmt in GRUPO]}
+    with open(os.path.join(cfg['rutas']['logs'], 'ultimo_resultado.json'), 'w', encoding='utf-8') as f:
+        json.dump(res, f, ensure_ascii=False, indent=2)
+    comparacion(cfg, len(emi) + len(rec))
+    return cfg
+
+
+def comparacion(cfg, comparadas):
+    """El resumen que deja la última comparación con el libro de IVA (informe.resumen_json), con textos del motor."""
+    fecha = HOY - timedelta(days=2)
+    m = CERRADO.month
+
+    def inc(tipo, i, libro, num, d, contra, total, detalle):
+        return {'tipo': tipo, 'sociedad': GRUPO[i][0], 'libro': libro, 'numero': num,
+                'fecha': date(ANIO, m if d > 0 else max(1, m - 1), abs(d)).isoformat(), 'contraparte': contra,
+                'total': total, 'detalle': detalle}
+    dias = lambda n, d: '%d días hábiles desde la fecha de la factura (%02d/%02d/%d)' % (n, d, m, ANIO)  # noqa: E731
+    lista = [
+        inc('fuera_de_plazo', 1, 'Emitidas', 'L-%d-0412' % ANIO, 3, 'Transportes Valdemar, S.A.', 4840.0, dias(9, 3)),
+        inc('fuera_de_plazo', 3, 'Emitidas', 'INM-%d-118' % ANIO, 5, 'Hoteles Saler, S.A.', 12705.0, dias(8, 5)),
+        inc('fuera_de_plazo', 4, 'Emitidas', 'ING%02d-0391' % (ANIO % 100), 6, 'Construcciones Albarracín, S.A.', 2178.0, dias(7, 6)),
+        inc('fuera_de_plazo', 5, 'Recibidas', 'TEL-88213', 4, 'Telecom Cierzo, S.A.', 302.5, dias(8, 4)),
+        inc('importe_distinto', 3, 'Recibidas', 'C-%d-0034' % ANIO, -28, 'Arbea Corporación, S.L.', 15125.0,
+            'cuota SII 1312.50 / contabilidad 2625.00'),
+        inc('importe_distinto', 2, 'Emitidas', 'D%02d/00871' % (ANIO % 100), 11, 'Supermercados Alfaro, S.L.', 9861.5,
+            'total SII 9861.50 / contabilidad 9816.50'),
+        inc('importe_distinto', 6, 'Recibidas', 'SOF-20417', 14, 'Software Abeto, S.L.', 3630.0,
+            'cuota SII 330.00 / contabilidad 630.00'),
+        inc('importe_distinto', 1, 'Emitidas', 'L-%d-0455' % ANIO, 18, 'Bodegas Peñaflor, S.L.', 1452.0,
+            'total SII 1452.00 / contabilidad 1425.00'),
+        inc('importe_distinto', 4, 'Recibidas', 'ASE-7781', 20, 'Asesores Castell, S.L.P.', 2420.0,
+            'cuota SII 420.00 / contabilidad 504.00'),
+        inc('importe_distinto', 2, 'Recibidas', 'COM-55120', 21, 'Combustibles Moncayo, S.L.', 6050.0,
+            'total SII 6050.00 / contabilidad 6005.00'),
+    ]
+    for k, (i, num, contra, total) in enumerate([(1, 'L-%d-0471' % ANIO, 'Hiper Ribera, S.A.', 1936.0),
+                                                 (2, 'D%02d/00902' % (ANIO % 100), 'Distribuciones Jalón, S.L.', 7260.0),
+                                                 (4, 'ING%02d-0402' % (ANIO % 100), 'Exportaciones Tormes, S.L.', 968.0),
+                                                 (5, 'AG-%02d-0388' % (ANIO % 100), 'Comercial Valdivia, S.L.', 3388.0),
+                                                 (3, 'INM-%d-121' % ANIO, 'Restauración Montesa, S.L.', 4235.0),
+                                                 (6, 'SD%d-0217' % ANIO, 'Ferretería Lozoya, S.L.', 605.0)]):
+        lista.append(inc('pendientes_en_plazo', i, 'Emitidas', num, 26 + k % 3, contra, total, dias(2, 26 + k % 3)))
+    for i, num, contra, total in [(1, 'TRA-41022', 'Transportes Valdemar, S.A.', 1210.0),
+                                  (2, 'LIM-3301', 'Limpiezas Brillante, S.L.', 798.6),
+                                  (3, 'ARR-1288', 'Arrendamientos Vega, S.L.', 2541.0),
+                                  (5, 'TAL-90876', 'Talleres Alcázar, S.L.', 459.8),
+                                  (6, 'GRA-2207', 'Gráficas Montes, S.A.', 344.85),
+                                  (0, 'SEG-5170', 'Seguridad Atalaya, S.L.', 1815.0),
+                                  (4, 'MAN-6642', 'Mantenimientos Olmedo, S.L.', 1089.0)]:
+        lista.append(inc('solo_en_sii', i, 'Recibidas', num, 12, contra, total, 'Está en el SII y no en el libro de esos meses'))
+    for i, num, contra, total in [(2, 'SUM-70815', 'Suministros Industriales Ebro, S.L.', 3146.0),
+                                  (1, 'COM-55188', 'Combustibles Moncayo, S.L.', 2722.5),
+                                  (5, 'TEL-88340', 'Telecom Cierzo, S.A.', 181.5),
+                                  (3, 'MAN-6701', 'Mantenimientos Olmedo, S.L.', 726.0),
+                                  (4, 'SOF-20502', 'Software Abeto, S.L.', 1452.0)]:
+        lista.append(inc('proveedores_no_tenemos', i, 'Recibidas', num, 9, contra, total,
+                         'El proveedor la ha declarado y no está ni en el SII ni en el libro'))
+    cuenta = {}
+    for x in lista:
+        cuenta[x['tipo']] = cuenta.get(x['tipo'], 0) + 1
+    totales = {'facturas': comparadas, 'ok': comparadas - sum(cuenta.get(k, 0) for k in
+                                                              ('importe_distinto', 'pendientes_en_plazo', 'fuera_de_plazo')),
+               **cuenta}
+    with open(os.path.join(cfg['rutas']['logs'], 'ultimo_cruce.json'), 'w', encoding='utf-8') as f:
+        json.dump({'fecha': fecha.isoformat(), 'excel': '', 'totales': totales, 'incidencias': lista}, f,
+                  ensure_ascii=False, indent=1)
+
+
+def certificados():
+    """Certificados inventados: uno a punto de caducar y Canarias sin el suyo en este ordenador."""
+    out = []
+    for k, (nom, nif, fmt) in enumerate(GRUPO):
+        if fmt is None:
+            continue
+        hasta = HOY + timedelta(days=24) if k == 4 else date(HOY.year + 1 + k % 2, 3 + k, 15)
+        out.append({'nif': nif, 'nombre': nom.upper(), 'titular': '', 'hasta': hasta, 'desde': date(HOY.year - 1, 3, 1),
+                    'dias': (hasta - HOY).days, 'vigente': True, 'huella': nif, 'subject': 'x'})
+    return out
+
+
+def eventos():
+    """Una descarga a medias: cuatro sociedades hechas y la quinta bajando las recibidas del último mes."""
+    ev = [{'tipo': 'inicio', 'sociedades': len(GRUPO)}]
+    for i, segundos, estado, registros in [(0, 41, 'OK', 74), (1, 68, 'OK', 236), (2, 73, 'OK', 251),
+                                           (7, 3, 'NO ESTA EN EL SII', '')]:
+        nom, nif, _ = GRUPO[i]
+        ev += [{'tipo': 'sociedad', 'nif': nif, 'nombre': nom}, {'pausa': segundos},
+               {'tipo': 'fin_sociedad', 'nif': nif, 'estado': estado, 'registros': registros}]
+    nom, nif, _ = GRUPO[3]
+    ev += [{'tipo': 'sociedad', 'nif': nif, 'nombre': nom}, {'pausa': 22},
+           {'tipo': 'fase', 'fase': 'Recibidas', 'periodo': '%d/%02d' % (ANIO, CERRADO.month), 'hecho': 7, 'total': 12}]
+    return ev
+
+
+def grabar(cfg):
+    """Lo que la API real devuelve a cada pantalla."""
+    CERT.listar = lambda: (certificados(), None)
+    a = A.Api()
+    o = a.opciones_datos()
+    intra = ('%d/01' % ANIO, '%d/%02d' % (ANIO, CERRADO.month - 2))  # hasta donde están cerradas todas (Agro va atrasada)
+    return {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
+            'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
+                                    'hasta': o['hasta'], 'busca': ''}, 500),
+            'intragrupo': a.intragrupo(*intra), 'intra': intra, 'eventos': eventos()}
+
+
+CSS = """
+html, body { height: 100%; background: #E4E7EB; }
+.marco { position: fixed; inset: 28px; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden;
+  background: var(--fondo); box-shadow: 0 0 0 1px rgba(20, 26, 35, .14), 0 12px 32px rgba(20, 26, 35, .16); }
+.titulo-ventana { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 12px;
+  background: var(--menu); border-bottom: 1px solid var(--linea); font: 400 12px/16px 'Segoe UI', sans-serif; }
+.titulo-ventana img { width: 16px; height: 16px; }
+.botones-ventana { display: flex; height: 100%; margin-left: auto; }
+.botones-ventana i { position: relative; width: 46px; height: 100%; }
+.botones-ventana i::before, .botones-ventana i::after { content: ''; position: absolute; background: var(--texto); }
+.min::before { left: 18px; top: 16px; width: 10px; height: 1px; }
+.max::before { left: 18px; top: 11px; width: 8px; height: 8px; border: 1px solid var(--texto); background: none !important;
+  border-radius: 1px; }
+.cerrar::before, .cerrar::after { left: 17px; top: 16px; width: 12px; height: 1px; transform: rotate(45deg); }
+.cerrar::after { transform: rotate(-45deg); }
+.marco .app { flex: 1 1 auto; height: auto; min-height: 0; }
+"""
+
+JS = """// Pantallas de Control SII con datos inventados, para las capturas del README (herramientas/capturas.py)
+const DEMO = %s;
+const PANTALLA = new URLSearchParams(location.search).get('p') || 'inicio';
+const copia = (v) => Promise.resolve(JSON.parse(JSON.stringify(v)));
+window.pywebview = { api: {
+  inicio: () => copia(DEMO.inicio), actualizacion: () => copia({ hay: false }),
+  opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
+  intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
+  sociedades: () => copia(DEMO.sociedades), descargar: () => copia({ ok: true }),
+} };
+(() => {  // el marco de la ventana de Windows
+  const app = document.querySelector('.app');
+  const marco = document.createElement('div');
+  marco.className = 'marco';
+  marco.innerHTML = '<div class="titulo-ventana"><img src="icono.png" alt=""><span>Control SII</span>' +
+    '<span class="botones-ventana"><i class="min"></i><i class="max"></i><i class="cerrar"></i></span></div>';
+  app.parentNode.insertBefore(marco, app);
+  marco.appendChild(app);
+})();
+setTimeout(async () => {
+  if (PANTALLA === 'inicio') return;
+  await ir(PANTALLA, 'vista');
+  if (PANTALLA === 'descargar') {
+    await empezarDescarga();
+    let t = Date.now();
+    Date.now = () => t;  // un reloj que avanza con la descarga simulada
+    for (const e of DEMO.eventos) { if (e.pausa) t += e.pausa * 1000; else cs.evento(e); }
+  }
+  if (PANTALLA === 'intragrupo') {
+    await new Promise((r) => setTimeout(r, 50));
+    [estado.intra.desde, estado.intra.hasta] = DEMO.intra;
+    await cruzarIntra();
+  }
+}, 30);
+"""
+
+
+def pagina(grabado):
+    d = os.path.join(DEMO, 'ventana')
+    shutil.copytree(WEB, d)
+    shutil.copy(os.path.join(RAIZ, 'docs', 'icono.png'), os.path.join(d, 'icono.png'))
+    with open(os.path.join(d, 'demo.js'), 'w', encoding='utf-8') as f:
+        f.write(JS % json.dumps(grabado, ensure_ascii=False, default=str))
+    with open(os.path.join(d, 'demo.css'), 'w', encoding='utf-8') as f:
+        f.write(CSS)
+    p = os.path.join(d, 'index.html')
+    html = open(p, encoding='utf-8').read()
+    html = html.replace('<link rel="stylesheet" href="app.css">', '<link rel="stylesheet" href="app.css">\n<link rel="stylesheet" href="demo.css">')
+    html = html.replace('<script src="app.js"></script>', '<script src="demo.js"></script>\n<script src="app.js"></script>')
+    open(p, 'w', encoding='utf-8').write(html)
+    return p
+
+
+def edge():
+    for r in (r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe', r'%ProgramFiles%\Microsoft\Edge\Application\msedge.exe'):
+        r = os.path.expandvars(r)
+        if os.path.isfile(r):
+            return r
+    sys.exit('No encuentro Microsoft Edge')
+
+
+def fotografiar(indice, ancho=1600, alto=1000, escala=1.5):
+    os.makedirs(SALIDA, exist_ok=True)
+    url = 'file:///' + indice.replace('\\', '/')
+    for p in PANTALLAS:
+        destino = os.path.join(SALIDA, p + '.png')
+        subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+                        '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge'),
+                        '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, alto),
+                        '--virtual-time-budget=4000', '--screenshot=' + destino, url + '?p=' + p],
+                       capture_output=True, timeout=120)
+        print('%-11s %s (%d KB)' % (p, destino, os.path.getsize(destino) // 1024))
+
+
+def main():
+    try:
+        grabado = grabar(datos())
+        fotografiar(pagina(grabado))
+    finally:
+        borrar(DEMO)
+
+
+def borrar(carpeta):
+    """La copia de la ventana puede heredar el «solo lectura» de su carpeta original, y Edge tarda en soltar la suya."""
+    for _ in range(20):
+        for raiz, dirs, fichs in os.walk(carpeta):
+            for x in dirs + fichs:
+                try:
+                    os.chmod(os.path.join(raiz, x), stat.S_IWRITE | stat.S_IREAD)
+                except OSError:
+                    pass
+        shutil.rmtree(carpeta, ignore_errors=True)
+        if not os.path.exists(carpeta):
+            return
+        time.sleep(0.5)
+    print('No he podido borrar la carpeta temporal', carpeta)
+
+
+if __name__ == '__main__':
+    main()

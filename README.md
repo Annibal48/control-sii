@@ -1,10 +1,29 @@
-<img src="docs/icono.png" alt="" width="88" align="right">
+<div align="center">
+
+<img src="docs/icono.png" alt="" width="96">
 
 # Control SII
 
-[![Tests](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml)
+**Descarga de Hacienda los libros del SII de tus sociedades y los cuadra con tu contabilidad.**
 
-**Descarga automáticamente de Hacienda los libros del SII de tus sociedades**, para que tengas siempre a mano lo que la AEAT tiene registrado de cada una:
+[![Tests](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml)
+[![Versión](https://img.shields.io/github/v/release/alvarovillasclaras/control-sii?label=versi%C3%B3n&color=1f4e79)](https://github.com/alvarovillasclaras/control-sii/releases/latest)
+[![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-1f4e79)](#qué-necesitas)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-1f4e79)](LICENSE)
+
+[Instalación](#instalación-2-minutos) · [Uso](#uso) · [Preguntas frecuentes](#preguntas-frecuentes) · [Para técnicos](#para-técnicos)
+
+<img src="docs/capturas/inicio.png" alt="Inicio de Control SII: una tira de doce meses por sociedad con lo que ya está descargado, la última descarga y la descarga automática" width="100%">
+
+<sub>Las capturas son de la aplicación real con un grupo de sociedades inventado.</sub>
+
+</div>
+
+<div align="justify">
+
+## Qué hace
+
+Control SII **descarga automáticamente de Hacienda los libros del SII de tus sociedades**, para que tengas siempre a mano lo que la AEAT tiene registrado de cada una:
 
 - las facturas **emitidas** y **recibidas** que habéis enviado al SII;
 - las facturas que **tus proveedores han declarado** a nombre de tus sociedades.
@@ -20,15 +39,13 @@ Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Ex
 Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEAT: son módulos de un ERP concreto (como los de [Odoo](https://github.com/OCA/l10n-spain) o Tryton) o librerías para programadores en Python, PHP, .NET o Node. Control SII hace el camino contrario: **consulta lo que Hacienda tiene registrado y lo compara con tu contabilidad**.
 
 | | Módulos de ERP y librerías SII | Control SII |
-|---|---|---|
+|:---|:---|:---|
 | **Para qué** | Enviar facturas al SII | Consultar el SII y cuadrarlo con la contabilidad |
 | **Programa contable** | Solo el ERP del módulo | Cualquiera: basta un Excel o CSV del libro de IVA |
 | **Quién lo usa** | Un programador lo integra | El departamento fiscal lo instala con una línea, sin permisos de administrador |
 | **Facturas que tus proveedores han declarado** | Rara vez | Las descarga y avisa de las que no tienes contabilizadas |
 | **Varias sociedades** | Las del ERP, cada una con su configuración | Todas a la vez, con consolidado y cruce intragrupo |
 | **Riesgo al probarlo** | Puede presentar o modificar registros | Ninguno: solo consulta |
-
----
 
 ## Instalación (2 minutos)
 
@@ -58,7 +75,7 @@ irm https://github.com/alvarovillasclaras/control-sii/releases/latest/download/i
 Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal de Windows, con el menú a la izquierda:
 
 | Pantalla | Qué hace |
-|---|---|
+|:---|:---|
 | **Inicio** | una tira de 12 meses por sociedad con lo que ya tienes descargado, la última descarga y la descarga automática |
 | **Descargar de Hacienda** | descarga lo pendiente; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas y el tiempo |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
@@ -67,22 +84,28 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso |
 
-Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela. Al abrirse, mira si hay una versión nueva: si la hay, la ofrece arriba y, al actualizar, una ventanita enseña el progreso (sin consolas) y Control SII se vuelve a abrir solo con la versión nueva. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador.
+Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador.
+
+Al abrirse, mira si hay una versión nueva. Si la hay, la ofrece arriba y, al actualizar, una ventanita enseña el progreso y Control SII se vuelve a abrir solo con la versión nueva.
 
 ¿Prefieres el teclado? `control-sii` en PowerShell abre la pantalla de consola de siempre (también en el menú Inicio, «Control SII (consola)»), y `control-sii --clasico` el menú de texto.
 
-Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
+### Descargar de Hacienda
 
-Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se han descargado, si alguna sociedad se ha quedado sin certificado y, si comparas con tu contabilidad, las facturas fuera de plazo o con importe distinto. Pulsándolo se abre el informe. En «Descarga automática» puedes elegir que avise siempre, solo si hay algo que revisar, o nunca.
-
-### Qué se descarga
+<p align="center"><img src="docs/capturas/descargar.png" alt="Descarga en marcha: cuatro sociedades terminadas y la quinta bajando las recibidas del último mes" width="100%"></p>
 
 - **La primera vez**, todos los meses desde la fecha que elijas (por defecto, julio de 2017, cuando empezó el SII). Puede tardar un rato.
 - **Después, solo lo que falta**: el mes en curso, los meses que aún no estaban cerrados y el último mes cerrado, por si hubo cambios. Un mes se da por cerrado a partir del día 16 del mes siguiente.
 - **Una vez al mes, una revisión más profunda**: se vuelven a bajar los últimos 12 meses cerrados, para detectar correcciones tardías.
 - **Facturas de proveedores**: siempre los últimos 12 meses.
 
+Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
+
+Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se han descargado, si alguna sociedad se ha quedado sin certificado y, si comparas con tu contabilidad, las facturas fuera de plazo o con importe distinto. Pulsándolo se abre el informe. En «Descarga automática» puedes elegir que avise siempre, solo si hay algo que revisar, o nunca.
+
 ### Comparar con tu contabilidad
+
+<p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 28 facturas para revisar, con una barra por tipo y la lista con el detalle de cada una" width="100%"></p>
 
 1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
 2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce la sociedad aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») y la primera vez te enseña la relación para que la confirmes.
@@ -93,7 +116,7 @@ La primera vez que ve un formato, te enseña qué columna ha encontrado para cad
 El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 
 | Resultado | Qué significa |
-|---|---|
+|:---|:---|
 | **Correctas** | está en el SII con los mismos importes (0,02 € de margen) |
 | **Importe distinto** | está en el SII, pero no coincide la cuota o el total |
 | **Pendientes (en plazo)** | no está en el SII, pero aún no han pasado 4 días hábiles |
@@ -105,10 +128,12 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
 
 ### Cruce intragrupo
 
+<p align="center"><img src="docs/capturas/intragrupo.png" alt="Cruce intragrupo: 5 facturas para revisar entre sociedades del grupo y las parejas de sociedades con diferencias" width="100%"></p>
+
 Si tienes varias sociedades de un mismo grupo, **Cruce intragrupo** comprueba que lo que cada una ha emitido a otra está igual en las recibidas de la otra, según el SII. Empareja por número de factura (sin espacios, signos ni ceros a la izquierda) y, si no casa, por fecha e importe. Solo preguntas desde y hasta (fecha de expedición).
 
 | Resultado | Qué significa |
-|---|---|
+|:---|:---|
 | **Cuadra** | mismo número, fecha e importes (0,02 € de margen) |
 | **Importe distinto** | la base o la cuota no coinciden |
 | **Fecha distinta** | mismos importes, otra fecha de expedición |
@@ -118,71 +143,131 @@ Si tienes varias sociedades de un mismo grupo, **Cruce intragrupo** comprueba qu
 
 El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferencia por pareja de sociedades, útil para las eliminaciones de la consolidación, la lista de facturas para revisar y las que cuadran. Con inversión del sujeto pasivo solo compara la base. Las anuladas no se cruzan. También sin preguntas: `control-sii intragrupo --desde 2026/01 --hasta 2026/06`.
 
-### Excel por periodos (auditoría, inspección)
+### Datos descargados y Excel por periodos
 
-Cuando te piden las facturas de unas fechas concretas, elige **Excel por periodos** en el menú:
+<p align="center"><img src="docs/capturas/datos.png" alt="Datos descargados: las facturas emitidas del año con sus filtros, el total y el estado de cada una en el SII" width="100%"></p>
 
-1. Las sociedades (todas o algunas) y los libros (emitidas, recibidas o los dos).
+Cuando te piden las facturas de unas fechas concretas (una auditoría, una inspección), entra en **Datos descargados**:
+
+1. Elige el libro (emitidas, recibidas o los dos) y la sociedad, o todas.
 2. La fecha por la que filtrar: el **periodo de liquidación** (el ejercicio y mes con que se declaró en el SII; es la opción por defecto), la **fecha de expedición** o la **fecha de registro en el SII** (para revisar plazos).
-3. Desde y hasta: un mes (`2026/03`), un día (`15/03/2026`) o un año (`2026`).
-4. Si quieres, solo un cliente o proveedor (por su NIF o parte del nombre) y el desglose por tipo de IVA.
+3. Desde y hasta: un mes (`2026/03`), un día (`15/03/2026`) o un año (`2026`). El buscador encuentra un número de factura, un NIF o parte de un nombre.
+4. Pulsa **Exportar a Excel**, si quieres con el desglose por tipo de IVA.
 
 El Excel queda en `3. Informes` con una hoja **Procedencia** (qué se pidió, de qué descarga salen los datos y qué puede faltar, por ejemplo meses aún sin cerrar), un **resumen** por sociedad y una hoja por libro con una fila por factura, filtros y totales. Usa lo ya descargado: no consulta a Hacienda.
 
-También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--por periodo|expedicion|presentacion] [--libros ambos|emitidas|recibidas] [--nif ...] [--contraparte ...] [--desglose]`.
+En la consola es **Excel por periodos**. También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--por periodo|expedicion|presentacion] [--libros ambos|emitidas|recibidas] [--nif ...] [--contraparte ...] [--desglose]`.
+
+### Sociedades y certificados
+
+<p align="center"><img src="docs/capturas/sociedades.png" alt="Sociedades y certificados: el certificado de cada sociedad, uno que caduca en 24 días y otro que falta" width="100%"></p>
+
+Para cada sociedad, el certificado que usa y hasta cuándo vale (avisa cuando le quedan 30 días o menos), cómo fue su última descarga y hasta qué mes tiene cerradas las emitidas y las recibidas.
 
 ### Dónde queda todo
 
 ```
-📁 Control SII\
-   📁 1. Descargas AEAT\
-      📁 00. CONSOLIDADO\     todas las sociedades juntas (SII_Consolidado.xlsx)
-      📁 01. EMPRESA A\       libros de cada sociedad (CSV + Excel)
-   📁 2. Libros contables\
-      📁 01. EMPRESA A\       aquí dejas el libro de IVA de tu programa contable
-   📁 3. Informes\          el resultado de cada comparación
+Control SII\
+├── 1. Descargas AEAT\
+│   ├── 00. CONSOLIDADO\    todas las sociedades juntas (SII_Consolidado.xlsx)
+│   └── 01. EMPRESA A\      libros de cada sociedad (CSV + Excel)
+├── 2. Libros contables\
+│   └── 01. EMPRESA A\      aquí dejas el libro de IVA de tu programa contable
+└── 3. Informes\            el resultado de cada comparación y cada Excel
 ```
 
 ## Preguntas frecuentes
 
-**Algo no funciona y no sé por qué.** Elige **Enviar un problema** en el menú. Te pide que cuentes qué ha pasado y prepara un informe con la versión, el Windows, el último error y el registro de la última descarga, con los NIF, los nombres de las sociedades, los correos y tu usuario de Windows tapados. Te lo enseña entero y lo abre en tu correo (en Outlook, con el informe adjunto) para que lo envíes tú: nada se manda solo. La dirección se puede cambiar al enviarlo y se recuerda.
+<details>
+<summary><b>Algo no funciona y no sé por qué</b></summary>
 
-**Dice «no está en el SII».** La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
+Elige **Enviar un problema** en el menú. Te pide que cuentes qué ha pasado y prepara un informe con la versión, el Windows, el último error y el registro de la última descarga, con los NIF, los nombres de las sociedades, los correos y tu usuario de Windows tapados. Te lo enseña entero y lo abre en tu correo (en Outlook, con el informe adjunto) para que lo envíes tú: nada se manda solo. La dirección se puede cambiar al enviarlo y se recuerda.
 
-**Dice «sin certificado».** El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas un gestor de certificados, ábrelo antes de la hora de la descarga.
+</details>
 
-**Un Excel no se ha actualizado.** Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
+<details>
+<summary><b>Dice «no está en el SII»</b></summary>
 
-**No reconoce mi libro de IVA.** Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Si es un `.xls` antiguo, ábrelo en Excel y guárdalo como `.xlsx`. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
+La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
 
-**Me salen muchas «fuera de plazo».** Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han descargado del SII (el aviso te lo indica).
+</details>
 
-**¿Qué festivos cuenta para el plazo de 4 días hábiles?** Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Si quieres descontar también los de tu comunidad o tu municipio, crea `%APPDATA%\ControlSII\festivos_adicionales.txt` con una fecha por línea (`2027-02-28`). Ese fichero no se toca al actualizar.
+<details>
+<summary><b>Dice «sin certificado»</b></summary>
 
-**¿Cómo lo quito?** En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-sii`. Tus descargas no se borran.
+El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas un gestor de certificados, ábrelo antes de la hora de la descarga.
+
+</details>
+
+<details>
+<summary><b>Un Excel no se ha actualizado</b></summary>
+
+Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
+
+</details>
+
+<details>
+<summary><b>No reconoce mi libro de IVA</b></summary>
+
+Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Si es un `.xls` antiguo, ábrelo en Excel y guárdalo como `.xlsx`. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
+
+</details>
+
+<details>
+<summary><b>Me salen muchas «fuera de plazo»</b></summary>
+
+Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han descargado del SII (el aviso te lo indica).
+
+</details>
+
+<details>
+<summary><b>¿Qué festivos cuenta para el plazo de 4 días hábiles?</b></summary>
+
+Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Si quieres descontar también los de tu comunidad o tu municipio, crea `%APPDATA%\ControlSII\festivos_adicionales.txt` con una fecha por línea (`2027-02-28`). Ese fichero no se toca al actualizar.
+
+</details>
+
+<details>
+<summary><b>¿Cómo lo quito?</b></summary>
+
+En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-sii`. Tus descargas no se borran.
+
+</details>
 
 ---
 
 ## Para técnicos
 
+### Cómo está hecho
+
 - Python (gestionado con [uv](https://docs.astral.sh/uv/)), instalado en el perfil del usuario con `uv tool install`.
 - Configuración en `%APPDATA%\ControlSII\config.json`. Se puede usar otra con la variable `SII_CONFIG`.
-- **Ventana**: `src/controlsii/ventana/` ([pywebview](https://pywebview.flowrl.com/) con el motor de Edge que trae Windows; HTML, CSS y JavaScript sin dependencias en `web/`). Es la misma lógica que la consola: la pantalla llama a Python directamente (`api.py`, sin abrir puertos) y las opciones con preguntas reutilizan los mismos flujos con un puente que convierte cada pregunta en un formulario. El acceso directo usa el lanzador `control-sii-ventana` (sin consola); los errores quedan en `%APPDATA%\ControlSII\logs\ventana.log`. El icono lo genera `herramientas/hacer_icono.py`, sin dependencias.
+- **Ventana**: `src/controlsii/ventana/` ([pywebview](https://pywebview.flowrl.com/) con el motor de Edge que trae Windows; HTML, CSS y JavaScript sin dependencias en `web/`). Es la misma lógica que la consola: la pantalla llama a Python directamente (`api.py`, sin abrir puertos) y las opciones con preguntas reutilizan los mismos flujos con un puente que convierte cada pregunta en un formulario. El acceso directo usa el lanzador `control-sii-ventana` (sin consola); los errores quedan en `%APPDATA%\ControlSII\logs\ventana.log`.
 - La conexión con la AEAT se hace con .NET (`src/controlsii/motor/descargar.ps1`), porque Python no puede usar certificados de Windows con clave no exportable: tarjetas, tokens o gestores centralizados.
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Actualizaciones**: al abrir el menú se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes).
-- **Seguridad**:
-  - Con la AEAT solo hay consultas: no existe código para presentar ni anular nada. La validación TLS del servidor es la normal de Windows.
-  - La clave privada de los certificados nunca se lee, se copia ni se guarda: Windows la usa para la conexión.
-  - Las versiones nuevas se buscan por el número fijo del repositorio en GitHub, no por el nombre de la cuenta: si la cuenta cambia de nombre y otra persona registra el antiguo, no se instala nada suyo.
-  - El instalador fija las librerías de Python a las que existían cuando se publicó esa versión (`uv tool install --exclude-newer <fecha>`): una versión posterior de una librería no entra sin una versión nueva de Control SII.
-  - PowerShell se lanza por su ruta completa (no se ejecuta un `powershell.exe` dejado en la carpeta actual).
-  - El NIF y la carpeta de cada sociedad se validan antes de usarlos en la consulta y en las rutas.
-  - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
-  - Los libros contables se leen con tope de tamaño, filas y columnas.
+
+### Seguridad
+
+- Con la AEAT solo hay consultas: no existe código para presentar ni anular nada. La validación TLS del servidor es la normal de Windows.
+- La clave privada de los certificados nunca se lee, se copia ni se guarda: Windows la usa para la conexión.
+- Las versiones nuevas se buscan por el número fijo del repositorio en GitHub, no por el nombre de la cuenta: si la cuenta cambia de nombre y otra persona registra el antiguo, no se instala nada suyo.
+- El instalador fija las librerías de Python a las que existían cuando se publicó esa versión (`uv tool install --exclude-newer <fecha>`): una versión posterior de una librería no entra sin una versión nueva de Control SII.
+- PowerShell se lanza por su ruta completa (no se ejecuta un `powershell.exe` dejado en la carpeta actual).
+- El NIF y la carpeta de cada sociedad se validan antes de usarlos en la consulta y en las rutas.
+- Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
+- Los libros contables se leen con tope de tamaño, filas y columnas.
+
+### Desarrollo
+
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
-- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
+
+---
 
 Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.
+
+</div>
