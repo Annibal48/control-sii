@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import time
 import zipfile
 
@@ -236,19 +237,55 @@ URL_029 = 'https://github.com/otra-cuenta/control-sii/releases/download/v0.2.9/i
 
 def test_actualizar_instala_la_version_ensenada(monkeypatch):
     lanzado = []
-    monkeypatch.setattr(A.subprocess, 'Popen', lambda args, **k: lanzado.append(args))
+    monkeypatch.setattr(A.subprocess, 'Popen', lambda args, **k: lanzado.append((args, k)))
     A.instalar('0.2.9', URL_029)
-    assert lanzado[-1][0] == sistema.POWERSHELL
-    assert 'irm %s | iex' % URL_029 in lanzado[-1][-1]
-    assert "CONTROLSII_VERSION='0.2.9'" in lanzado[-1][-1]
-    # al terminar se abre la versión nueva y la ventana del instalador se cierra sola; si falla, se queda abierta
-    assert 'if ($env:CONTROLSII_ABIERTO) { Start-Sleep' in lanzado[-1][-1] and 'pause' in lanzado[-1][-1]
+    args, k = lanzado[-1]
+    assert args[0] == sistema.POWERSHELL
+    assert 'irm %s | iex; exit 1' % URL_029 in args[-1]
+    assert "CONTROLSII_VERSION='0.2.9'" in args[-1] and "CONTROLSII_DESDE_PROGRAMA='%d'" % os.getpid() in args[-1]
+    # sin consola: el progreso se ve en la ventana del instalador, que sale con 0 al abrirse
+    assert k['creationflags'] == getattr(subprocess, 'CREATE_NO_WINDOW', 0) and k['stdout'] == subprocess.DEVNULL
     A.instalar('0.2.9', URL_029 + "; Remove-Item x")  # una dirección con otra cosa no entra en la orden
-    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][0][-1] and 'Remove-Item' not in lanzado[-1][0][-1]
     A.instalar('0.3.0', URL_029)  # ni el instalador de otra versión
-    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and "CONTROLSII_VERSION='0.3.0'" in lanzado[-1][-1]
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][0][-1] and "CONTROLSII_VERSION='0.3.0'" in lanzado[-1][0][-1]
     A.instalar("0.2.9'; Remove-Item x")  # una versión con otra cosa no entra en la orden
-    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][-1] and 'Remove-Item' not in lanzado[-1][-1]
+    assert 'irm %s | iex' % A.INSTALADOR in lanzado[-1][0][-1] and 'Remove-Item' not in lanzado[-1][0][-1]
+    # de reserva, en una consola como antes: se cierra sola si va bien y, si no, se queda abierta con el mensaje
+    A.instalar('0.2.9', URL_029, consola=True)
+    args, k = lanzado[-1]
+    assert "CONTROLSII_SIN_VENTANA='1'" in args[-1] and 'irm %s | iex' % URL_029 in args[-1]
+    assert 'if ($env:CONTROLSII_ABIERTO) { Start-Sleep' in args[-1] and 'pause' in args[-1]
+    assert k['creationflags'] == getattr(subprocess, 'CREATE_NEW_CONSOLE', 0)
+
+
+def test_esperar_la_ventana_de_la_actualizacion():
+    class Proceso:
+        def __init__(self, codigo):
+            self.codigo, self.matado = codigo, False
+
+        def wait(self, timeout=None):
+            if self.codigo is None:
+                raise subprocess.TimeoutExpired('powershell', timeout)
+            return self.codigo
+
+        def kill(self):
+            self.matado = True
+    assert A.esperar(Proceso(0)) is True and A.esperar(Proceso(1)) is False
+    colgado = Proceso(None)
+    assert A.esperar(colgado, limite=0.1) is False and colgado.matado
+
+
+def test_desde_la_consola_si_no_se_abre_la_ventana_va_en_otra_consola(monkeypatch):
+    lanzados = []
+    monkeypatch.setattr(A, 'instalar', lambda version=None, instalador=None, consola=False: lanzados.append(consola) or consola)
+    monkeypatch.setattr(A, 'esperar', lambda p, limite=90: False)
+    A.actualizar_ahora('0.2.9', URL_029)
+    assert lanzados == [False, True]
+    lanzados.clear()
+    monkeypatch.setattr(A, 'esperar', lambda p, limite=90: True)
+    A.actualizar_ahora('0.2.9', URL_029)
+    assert lanzados == [False]
 
 
 def test_versiones_por_el_numero_del_repositorio():

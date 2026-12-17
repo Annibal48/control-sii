@@ -40,3 +40,6 @@ jobs:
           control-sii --help
           $ventana = Join-Path (uv tool dir --bin) 'control-sii-ventana.exe'
           if (-not (Test-Path $ventana)) { throw 'Falta el lanzador de la ventana (control-sii-ventana.exe)' }
+          # donde lo busca el instalador para los accesos directos
+          $icono = Join-Path (uv tool dir) 'control-sii\Lib\site-packages\controlsii\ventana\icono.ico'
+          if (-not (Test-Path $icono)) { throw 'Falta el icono de la ventana (icono.ico)' }

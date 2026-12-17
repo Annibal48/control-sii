@@ -8,6 +8,11 @@ import sys
 from pathlib import Path
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
+ICONO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icono.ico')  # herramientas/hacer_icono.py
+# Identificador de Control SII para Windows, el mismo que el instalador pone al acceso directo del menú Inicio
+# (instalar.ps1, $IdAplicacion): la barra de tareas enseña el icono de Control SII y no el de Python, y agrupa la
+# ventana con su acceso directo (al anclarla, se ancla el acceso directo).
+ID_APLICACION = 'ControlSII.App'
 MAX_REGISTRO = 1_000_000  # bytes del registro de la ventana antes de empezarlo de nuevo
 
 
@@ -29,6 +34,14 @@ def _sin_consola():
             sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
 
+def _identidad():
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ID_APLICACION)
+    except (AttributeError, OSError):  # fuera de Windows
+        pass
+
+
 def ejecutar():
     _sin_consola()
     try:
@@ -38,10 +51,11 @@ def ejecutar():
         ui.error('Falta la librería de la ventana (pywebview). Actualiza Control SII: control-sii actualizar')
         return 2
     from controlsii.ventana.api import Api
+    _identidad()
     api = Api()
     ventana = webview.create_window('Control SII', url=Path(WEB, 'index.html').as_uri(), js_api=api, width=1280,
                                     height=820, min_size=(980, 640), background_color='#F5F6F8', text_select=True)
     api._ventana = ventana
     ventana.events.closing += api._cerrando
-    webview.start(private_mode=True)
+    webview.start(private_mode=True, icon=ICONO)
     return 0

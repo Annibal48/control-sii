@@ -37,6 +37,25 @@ def test_scripts_powershell_se_pueden_analizar(script):
     assert r.stdout.strip() == '0', r.stdout + r.stderr
 
 
+def _funciones_del_instalador(codigo):
+    """Ejecuta en PowerShell solo las funciones del instalador (sin instalar nada) y luego el código dado."""
+    cmd = ("$e=$null; $a=[System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$null,[ref]$e);"
+           " foreach ($f in $a.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))"
+           " { iex $f.Extent.Text }; %s" % (INSTALADOR.replace("'", "''"), codigo))
+    entorno = {k: v for k, v in os.environ.items() if not k.startswith('CONTROLSII_')}
+    return subprocess.run(['powershell', '-NoProfile', '-Command', cmd], capture_output=True, text=True, timeout=120, env=entorno)
+
+
+@pytest.mark.skipif(not shutil.which('powershell'), reason='solo en Windows')
+def test_instalador_textos_con_tilde_y_sin_ventana_fuera_de_la_actualizacion():
+    # las tildes de la ventana se escriben con ~ para que el fichero siga siendo ASCII
+    r = _funciones_del_instalador("[int[]][char[]](Get-Texto 'versi~on ~<a~>') -join ','")
+    assert r.stdout.strip() == ','.join(str(ord(c)) for c in 'versión «a»'), r.stdout + r.stderr
+    # instalado a mano (sin CONTROLSII_SIN_ASISTENTE) no se abre ninguna ventana: todo sigue en la consola
+    r = _funciones_del_instalador('Start-Ventana')
+    assert r.stdout.strip().splitlines()[-1] == 'False', r.stdout + r.stderr
+
+
 def test_versiones_coinciden():
     texto = open(os.path.join(RAIZ, 'pyproject.toml'), encoding='utf-8').read()
     assert 'version = "%s"' % __version__ in texto

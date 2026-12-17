@@ -170,22 +170,43 @@ async function buscarVersion() {
 }
 
 function avisoVersion() {
-  const n = estado.nueva;
+  const n = estado.nueva, act = estado.actualizando;
+  const preparando = act === 'preparando';
+  let pie;
+  if (preparando) {
+    pie = el('div', { class: 'pila' },
+      el('div', { class: 'nota', text: 'Preparando la actualización: en unos segundos se abre su ventana y esta se cierra.' }),
+      el('div', { class: 'barra-fondo' }, el('div', { class: 'barra indeterminada' })));
+  } else if (act && act.mensaje) {
+    pie = el('div', { class: 'pila' }, el('div', { class: 'texto-mal', role: 'alert', text: act.mensaje }),
+      act.consola ? el('div', { class: 'botones' },
+        el('button', { class: 'btn2', onclick: actualizarConsola }, 'Actualizar con la consola')) : null);
+  } else {
+    pie = el('div', { class: 'nota', text: 'Se abre una ventana con el progreso, esta se cierra y Control SII se vuelve a abrir solo con la versión nueva. Tu configuración y tus datos no cambian.' });
+  }
   return el('section', { class: 'tarjeta pila aviso-version', 'aria-label': 'Versión nueva' },
     el('div', { class: 'botones', style: 'justify-content: space-between' },
       el('div', {}, el('strong', { text: 'Hay una versión nueva de Control SII: ' }), el('span', { class: 'm', text: n.version }),
         el('span', { class: 'nota', text: ' · tienes la ' + n.actual })),
       el('div', { class: 'botones' },
-        el('button', { class: 'btn', onclick: actualizarAhora }, 'Actualizar ahora'),
-        el('button', { class: 'btn2', onclick: () => { estado.nuevaOculta = true; pintar(); } }, 'Más tarde'))),
+        el('button', { class: 'btn', onclick: actualizarAhora, disabled: preparando }, preparando ? 'Preparando…' : 'Actualizar ahora'),
+        el('button', { class: 'btn2', disabled: preparando,
+          onclick: () => { estado.nuevaOculta = true; estado.actualizando = null; pintar(); } }, 'Más tarde'))),
     n.notas.length ? el('ul', { class: 'notas-version' }, ...n.notas.map((x) => el('li', { text: x }))) : null,
-    el('div', { class: 'nota', text: 'Se abre el instalador, esta ventana se cierra y Control SII se vuelve a abrir solo con la versión nueva. Tu configuración y tus datos no cambian.' }));
+    pie);
 }
 
 async function actualizarAhora() {
+  estado.actualizando = 'preparando'; pintar();
   const r = await api().actualizar();
+  if (r.ok) return;  // esta ventana se cierra sola en cuanto se ve la de la actualización
+  estado.actualizando = { mensaje: r.mensaje, consola: !!r.consola }; pintar();
+}
+
+async function actualizarConsola() {
+  const r = await api().actualizar_consola();
   if (!r.ok) { cs.aviso(r.mensaje); return; }
-  cs.aviso('Abriendo el instalador…');
+  cs.aviso('Abriendo el instalador en una consola…');
 }
 
 function cargando(texto) {

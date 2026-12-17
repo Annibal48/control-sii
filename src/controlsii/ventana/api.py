@@ -365,16 +365,36 @@ class Api:
         notas = [l.strip().lstrip('-* ').replace('**', '') for l in u[1].splitlines() if l.strip().startswith(('-', '*'))]
         return {'hay': True, 'version': u[0], 'actual': __version__, 'notas': notas[:6]}
 
-    def actualizar(self):
-        """Abre el instalador de la versión enseñada y cierra la ventana; el instalador la vuelve a abrir al terminar."""
-        from controlsii import actualizar as ACT
+    def _se_puede_actualizar(self):
         if self._descargando:
-            return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
+            return 'Espera a que termine la descarga.'
         if self._puente is not None:
-            return {'ok': False, 'mensaje': 'Termina o cancela lo que tienes abierto antes de actualizar.'}
+            return 'Termina o cancela lo que tienes abierto antes de actualizar.'
         if not self._nueva:
-            return {'ok': False, 'mensaje': 'No hay ninguna versión nueva.'}
-        ACT.instalar(self._nueva[0], self._nueva[2])
+            return 'No hay ninguna versión nueva.'
+        return None
+
+    def actualizar(self):
+        """Abre la ventana de la actualización (la del instalador) y, en cuanto se ve, cierra esta: el programa en uso no
+        puede sustituirse a sí mismo. Al terminar, el instalador vuelve a abrir Control SII. Tarda unos segundos."""
+        from controlsii import actualizar as ACT
+        motivo = self._se_puede_actualizar()
+        if motivo:
+            return {'ok': False, 'mensaje': motivo}
+        if not ACT.esperar(ACT.instalar(self._nueva[0], self._nueva[2])):
+            return {'ok': False, 'consola': True,
+                    'mensaje': 'No se ha podido abrir la ventana de la actualización (¿sin conexión?). '
+                               'Puedes hacerla en una consola.'}
+        threading.Timer(0.3, self._cerrar).start()
+        return {'ok': True}
+
+    def actualizar_consola(self):
+        """De reserva, si la ventana de la actualización no se abre: el instalador en una consola."""
+        from controlsii import actualizar as ACT
+        motivo = self._se_puede_actualizar()
+        if motivo:
+            return {'ok': False, 'mensaje': motivo}
+        ACT.instalar(self._nueva[0], self._nueva[2], consola=True)
         threading.Timer(1.5, self._cerrar).start()
         return {'ok': True}
 

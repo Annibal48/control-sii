@@ -58,23 +58,64 @@ def hay_nueva(timeout=2.0):
     return None
 
 
-def instalar(version=None, instalador=None):
-    """Lanza el instalador en una ventana nueva (el programa en uso no puede sustituirse a sí mismo). Con version, se
-    instala esa misma versión (la que se ha enseñado al usuario), con su instalador si viene de ultima()."""
+def _orden(version, instalador, consola):
     fija, url = '', INSTALADOR
     if version and re.fullmatch(_VERSION, str(version)):
         fija = "$env:CONTROLSII_VERSION='%s'; " % version
         m = re.fullmatch(_URL_INSTALADOR, str(instalador or ''))
         if m and m.group(1) == version:
             url = instalador
-    # El instalador abre la versión nueva al terminar (instalar.ps1, paso 5) y avisa con CONTROLSII_ABIERTO: entonces
-    # esta ventana se cierra sola; si no, se queda abierta con el mensaje de lo que ha fallado.
-    cmd = ("$env:CONTROLSII_SIN_ASISTENTE='1'; %sirm %s | iex; "
-           "if ($env:CONTROLSII_ABIERTO) { Start-Sleep -Seconds 3 } else { Write-Host ''; "
-           "Write-Host 'No se ha podido terminar: lee el mensaje de arriba. Puedes abrir Control SII desde el "
-           "escritorio.'; pause }") % (fija, url)
-    subprocess.Popen([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd],
-                     creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
+    if consola:
+        # como hasta la 0.2.18: el instalador en una consola, que se cierra sola si todo va bien y si no se queda
+        # abierta con el mensaje de lo que ha fallado
+        return ("$env:CONTROLSII_SIN_ASISTENTE='1'; $env:CONTROLSII_SIN_VENTANA='1'; %sirm %s | iex; "
+                "if ($env:CONTROLSII_ABIERTO) { Start-Sleep -Seconds 3 } else { Write-Host ''; "
+                "Write-Host 'No se ha podido terminar: lee el mensaje de arriba. Puedes abrir Control SII desde el "
+                "escritorio.'; pause }") % (fija, url)
+    # el instalador abre su ventana de progreso, espera a que este programa (su número de proceso) se cierre y sale
+    # con 0 en cuanto esa ventana se ve; sin ella, sale con otro número sin haber tocado nada
+    return ("$env:CONTROLSII_SIN_ASISTENTE='1'; $env:CONTROLSII_DESDE_PROGRAMA='%d'; %sirm %s | iex; exit 1"
+            % (os.getpid(), fija, url))
+
+
+def _permitir_primer_plano():
+    """La ventana de la actualización la abre otro proceso: Windows solo la pone delante si este lo permite."""
+    try:
+        import ctypes
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY
+    except (AttributeError, OSError):
+        pass
+
+
+def instalar(version=None, instalador=None, consola=False):
+    """Lanza la actualización a la versión que se ha enseñado al usuario (con su instalador si viene de ultima()).
+
+    El programa en uso no puede sustituirse a sí mismo: el instalador enseña el progreso en su propia ventana, espera a
+    que este se cierre y lo vuelve a abrir al terminar. Devuelve el proceso; esperar() dice si esa ventana se ha
+    abierto. Con consola, el instalador va en una consola, como hasta la 0.2.18 (de reserva)."""
+    _permitir_primer_plano()
+    args = [POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', _orden(version, instalador, consola)]
+    if consola:
+        return subprocess.Popen(args, creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
+    return subprocess.Popen(args, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def esperar(proceso, limite=90):
+    """True si se ha abierto la ventana de la actualización (entonces hay que cerrar el programa)."""
+    try:
+        return proceso.wait(timeout=limite) == 0
+    except subprocess.TimeoutExpired:
+        proceso.kill()
+        return False
+
+
+def actualizar_ahora(version, instalador):
+    """Desde la consola: abre la ventana de la actualización y, si no se abre, el instalador en otra consola."""
+    ui.texto('Abriendo la actualización…')
+    if not esperar(instalar(version, instalador)):
+        ui.aviso('No se ha podido abrir la ventana de la actualización: se hace en otra consola.')
+        instalar(version, instalador, consola=True)
 
 
 def ofrecer():
@@ -89,6 +130,6 @@ def ofrecer():
     for l in lineas:
         ui.info('  ' + ui.escape(l.lstrip('-* ').replace('**', '')))
     if ui.si_no('¿Actualizar ahora? (se cierra, se instala la nueva y se vuelve a abrir sola)', True):
-        instalar(version, instalador)
+        actualizar_ahora(version, instalador)
         return True
     return False

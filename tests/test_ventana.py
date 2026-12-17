@@ -463,7 +463,8 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
         def __init__(self, titulo, **k):
             self.titulo, self.k, self.events = titulo, k, Eventos()
             creadas.append(self)
-    falso = types.SimpleNamespace(create_window=lambda titulo, **k: Ventana(titulo, **k), start=lambda **k: None)
+    arranques = []
+    falso = types.SimpleNamespace(create_window=lambda titulo, **k: Ventana(titulo, **k), start=lambda **k: arranques.append(k))
     monkeypatch.setitem(sys.modules, 'webview', falso)
     monkeypatch.setattr(problema, 'carpeta_logs', lambda cfg=None: str(tmp_path / 'logs'))
     monkeypatch.setattr(sys, 'stdout', None)
@@ -482,6 +483,7 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
     assert v.titulo == 'Control SII' and v.k['url'].startswith('file:///') and v.k['url'].endswith('/web/index.html')
     assert isinstance(v.k['js_api'], A.Api) and v.k['js_api']._ventana is v
     assert v.events.closing.manejadores == [v.k['js_api']._cerrando]
+    assert arranques == [{'private_mode': True, 'icon': V.ICONO}] and os.path.isfile(V.ICONO)
 
 
 def test_actualizar_desde_la_ventana(monkeypatch):
@@ -494,14 +496,24 @@ def test_actualizar_desde_la_ventana(monkeypatch):
     monkeypatch.setattr(ACT, 'hay_nueva', lambda timeout=2.0: nueva)
     r = a.actualizacion()
     assert r['hay'] and r['version'] == '9.9.9' and r['notas'] == ['Novedad: algo útil', 'Otra cosa']
-    lanzadas, cerradas = [], []
-    monkeypatch.setattr(ACT, 'instalar', lambda version=None, instalador=None: lanzadas.append((version, instalador)))
+    lanzadas, cerradas, abre = [], [], [True]
+    monkeypatch.setattr(ACT, 'instalar', lambda version=None, instalador=None, consola=False: lanzadas.append((version, instalador, consola)))
+    monkeypatch.setattr(ACT, 'esperar', lambda proceso, limite=90: abre[0])
     a._ventana.destroy = lambda: cerradas.append(1)
     a._descargando = True
     assert a.actualizar()['ok'] is False and lanzadas == []  # con una descarga en marcha, no
     a._descargando = False
-    assert a.actualizar() == {'ok': True} and lanzadas == [('9.9.9', nueva[2])]
-    _esperar(lambda: cerradas)  # la ventana se cierra para que el instalador pueda sustituir el programa
+    # si la ventana de la actualización no se abre, esta sigue abierta y ofrece hacerlo en una consola
+    abre[0] = False
+    r = a.actualizar()
+    assert r['ok'] is False and r['consola'] and lanzadas == [('9.9.9', nueva[2], False)] and not cerradas
+    assert a.actualizar_consola() == {'ok': True} and lanzadas[-1] == ('9.9.9', nueva[2], True)
+    _esperar(lambda: cerradas)
+    cerradas.clear()
+    a._cerrada = False
+    abre[0] = True
+    assert a.actualizar() == {'ok': True} and lanzadas[-1] == ('9.9.9', nueva[2], False)
+    _esperar(lambda: cerradas)  # en cuanto se ve la ventana de la actualización, esta se cierra para dejarse sustituir
     assert a._cerrada
 
 
@@ -513,3 +525,46 @@ def test_el_instalador_abre_la_ventana():
     assert accesos.count("'Control SII.lnk') $abrir") == 2 and "'Control SII (consola).lnk') $exe" in accesos
     asistente = ps1[ps1.index('# 6. asistente'):]
     assert 'Start-Process -FilePath $abrir' in asistente and '& $exe configurar' in asistente  # la consola, de reserva
+
+
+def test_el_icono():
+    """Un .ico de verdad con los tamaños que usa Windows y el PNG del README (herramientas/hacer_icono.py)."""
+    import struct
+    import controlsii.ventana as V
+    d = open(V.ICONO, 'rb').read()
+    assert struct.unpack_from('<HH', d, 0) == (0, 1)
+    tamanos = []
+    for i in range(struct.unpack_from('<H', d, 4)[0]):
+        ancho, _, _, _, _, bits, largo, desde = struct.unpack_from('<BBBBHHII', d, 6 + 16 * i)
+        assert bits == 32 and desde + largo <= len(d)
+        tamanos.append(ancho or 256)
+    assert {16, 24, 32, 48, 256} <= set(tamanos)
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    assert open(os.path.join(raiz, 'docs', 'icono.png'), 'rb').read().startswith(b'\x89PNG')
+
+
+def test_el_instalador_ensena_la_actualizacion_en_una_ventana():
+    import base64
+    import struct
+    import controlsii.ventana as V
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ps1 = open(os.path.join(raiz, 'instalar.ps1'), encoding='utf-8').read()
+    # el mismo identificador que la ventana: la barra de tareas la agrupa con su acceso directo
+    assert "$IdAplicacion = '%s'" % V.ID_APLICACION in ps1
+    # la copia con la ventana se lanza sin consola y con -Command (como «irm | iex», sin directiva de scripts)
+    lanza = ps1[ps1.index('function Start-Ventana'):]
+    assert '$psi.CreateNoWindow = $true' in lanza
+    assert '-Command "iex ([IO.File]::ReadAllText($env:CONTROLSII_GUION))"' in lanza
+    # al final: la copia con la ventana; si no, abrirla; y sin ella no se instala con el programa abierto
+    fin = ps1[ps1.rindex('if ($env:CONTROLSII_EN_VENTANA'):]
+    orden = ['Show-Actualizacion', 'if (Start-Ventana) { exit 0 }', 'if ($env:CONTROLSII_DESDE_PROGRAMA) { exit 1 }',
+             'Install-ControlSII']
+    assert [fin.index(x) for x in orden] == sorted(fin.index(x) for x in orden)
+    # en la ventana no se pregunta nada (no hay consola donde contestar) y uv espera a que el programa se cierre
+    assert 'if ($script:Ventana) { return $true }' in ps1[ps1.index('function Confirm-Paso'):ps1.index('function Stop-Instalacion')]
+    assert 'Wait-Cerrado $uv' in ps1[ps1.index('function Show-Actualizacion'):ps1.index('function Install-ControlSII')]
+    # los accesos directos, con el icono del programa
+    assert '"$icono,0"' in ps1 and 'controlsii\\ventana\\icono.ico' in ps1
+    m = re.search(r"\$IconoPng = '([A-Za-z0-9+/=]+)'", ps1)
+    png = base64.b64decode(m.group(1))
+    assert png.startswith(b'\x89PNG') and struct.unpack('>II', png[16:24]) == (64, 64)
