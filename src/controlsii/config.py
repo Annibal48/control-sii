@@ -71,20 +71,36 @@ def cargar():
     return cfg
 
 
-def guardar(cfg):
-    os.makedirs(os.path.dirname(ruta_config()), exist_ok=True)
-    tmp = ruta_config() + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    # Windows niega a veces la sustitución un instante (el antivirus o el indexador revisando el fichero): se reintenta
-    for intento in range(6):
+def tmp_junto(ruta):
+    """Fichero temporal junto a ruta. Empieza por «~$», que OneDrive no sincroniza nunca: en una carpeta compartida
+    con SharePoint o Teams nadie ve un fichero a medio escribir."""
+    d, n = os.path.split(ruta)
+    return os.path.join(d, '~$' + n + '.tmp')
+
+
+def reemplazar(tmp, ruta, intentos=6):
+    """Sustituye ruta por tmp de una vez. Windows la niega a veces un instante (el antivirus, el indexador o la
+    sincronización revisando el fichero): se reintenta. Si sigue abierto (en Excel), PermissionError."""
+    for intento in range(intentos):
         try:
-            os.replace(tmp, ruta_config())
+            os.replace(tmp, ruta)
             return
         except PermissionError:
-            if intento == 5:
+            if intento == intentos - 1:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
                 raise
             time.sleep(0.2 * (intento + 1))
+
+
+def guardar(cfg):
+    os.makedirs(os.path.dirname(ruta_config()), exist_ok=True)
+    tmp = tmp_junto(ruta_config())
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    reemplazar(tmp, ruta_config())
 
 
 def es_carpeta_descargas(ruta):
@@ -146,10 +162,12 @@ def sincronizar_sociedades(cfg):
         if cfg['rutas'].get('libros_contables'):
             os.makedirs(os.path.join(cfg['rutas']['libros_contables'], s['carpeta']), exist_ok=True)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    with open(ruta, 'w', encoding='utf-8-sig', newline='') as f:
+    tmp = tmp_junto(ruta)  # en una carpeta compartida, los demás no ven nunca el fichero a medias
+    with open(tmp, 'w', encoding='utf-8-sig', newline='') as f:
         w = csv.writer(f, delimiter=';', lineterminator='\r\n')
         w.writerow(cab)
         w.writerows(salida)
+    reemplazar(tmp, ruta)
     return ruta
 
 

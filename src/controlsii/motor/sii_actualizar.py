@@ -19,7 +19,7 @@ from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, p
                        leer_zip_aeat, norm_cab, LIBRO_R, LIBRO_E)
 import sii_consolidado as CONS
 import sii_excel as XL
-from sii_comun import carpeta_consolidado, config, nif_anteriores, periodo_desde, sociedad_valida
+from sii_comun import carpeta_consolidado, config, nif_anteriores, periodo_desde, reemplazar, sociedad_valida
 CD = 'CONSOLIDADO'  # se fija en main() con carpeta_consolidado(--base)
 
 # Los scripts y assets/ están en la misma carpeta.
@@ -329,15 +329,16 @@ def publicar(out, base, ficheros):
     fallos = []
     for rel in ficheros:
         src, dst = os.path.join(out, rel), os.path.join(base, rel)
+        # el temporal empieza por «~$»: OneDrive no lo sube, y en una carpeta compartida nadie ve un fichero a medias
+        tmp = os.path.join(os.path.dirname(dst), '~$' + os.path.basename(dst) + '.tmp')
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            tmp = dst + '.tmp_sii'
             shutil.copyfile(src, tmp)
-            os.replace(tmp, dst)
+            reemplazar(tmp, dst)
         except OSError as e:
             fallos.append({'fichero': rel, 'error': str(e)})
             try:
-                os.remove(dst + '.tmp_sii')
+                os.remove(tmp)
             except OSError:
                 pass
     return fallos

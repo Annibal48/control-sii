@@ -8,6 +8,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from controlsii import config as C
+
 # Estilo sobrio: Arial, banda de cabecera gris azulado, sin rejilla ni bordes en cada celda,
 # negativos entre paréntesis y ceros como guion. Los colores de la columna de resultado son marcas
 # de estado suaves (tienen significado y el texto lo dice también).
@@ -224,8 +226,16 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
     ws.column_dimensions['B'].width = 120
     _impresion(ws, 2, FILA_CAB)
     ws.print_title_rows = None
+    guardar_libro(wb, ruta)
+
+
+def guardar_libro(wb, ruta):
+    """Guarda el Excel de una vez: primero en un temporal que OneDrive no sube y luego en su sitio. En una carpeta
+    compartida nadie ve un informe a medias. Si el de ese nombre está abierto en Excel, PermissionError."""
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    wb.save(ruta)
+    tmp = C.tmp_junto(ruta)
+    wb.save(tmp)
+    C.reemplazar(tmp, ruta, intentos=3)
 
 
 def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Utilidades comunes para los libros registro SII descargados de la AEAT."""
-import csv, io, re, json, os
+import csv, io, re, json, os, time
 from datetime import datetime, date, timedelta
 
 LIBRO_R, LIBRO_E = 'Facturas recibidas', 'Facturas emitidas'
@@ -23,6 +23,18 @@ def leer_csv(path):
     if not rows:
         return None, []
     return rows[0], rows[1:]
+
+
+def reemplazar(tmp, dst, intentos=4):
+    """os.replace con reintentos: el antivirus o la sincronización (OneDrive) pueden tener el fichero un instante."""
+    for intento in range(intentos):
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if intento == intentos - 1:
+                raise
+            time.sleep(0.25 * (intento + 1))
 
 
 def escribir_csv(path, cabecera, filas):

@@ -271,14 +271,35 @@ function vistaInicio() {
       el('div', { class: 'm', style: 'font-size: 20px; line-height: 28px; margin-top: 8px', text: u ? u.fecha : 'Ninguna todavía' }),
       u ? el('div', { style: 'margin-top: 4px; color: var(--texto-2)', text: u.error ? 'No se hizo: ' + u.error : u.resumen }) : null,
       eq ? el('div', { class: 'nota', style: 'margin-top: 4px', text: 'La hace ' + eq.quien }) : null,
+      eq && d.dias_ultima >= 10 ? el('div', { class: 'nota', style: 'margin-top: 4px' }, punto('p-aviso'), 'Es de hace ' + d.dias_ultima + ' días') : null,
       el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('datos', 'vista') }, 'Ver los datos')),
     el('div', { class: 'tarjeta' }, el('div', { class: 'etiqueta', text: 'Descarga automática' }),
       el('div', { style: 'font-size: 16px; line-height: 24px; margin-top: 8px', text: d.programa }),
       eq ? el('div', { class: 'nota', style: 'margin-top: 4px', text: 'En el ordenador que descarga' })
-        : el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('programar', 'flujo') }, 'Cambiar')),
+        : d.aviso ? null : el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('programar', 'flujo') }, 'Cambiar')),
     eq ? el('div', { class: 'tarjeta nota', text: 'Este ordenador solo consulta: ves lo mismo que el resto del equipo. Descargar y comparar lo hace ' + eq.quien + '.' })
+      : d.aviso ? el('div', { class: 'tarjeta pila' }, el('div', {}, punto('p-aviso'), d.aviso),
+        el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: pasarAConsulta }, 'Pasar a solo consultar'),
+          el('button', { class: 'btn2', onclick: () => ir('configurar', 'vista') }, 'Volver a configurar')))
       : el('button', { class: 'btn', onclick: () => { ir('descargar', 'vista'); empezarDescarga(); } }, estado.descarga.corriendo ? 'Ver la descarga en marcha' : 'Descargar lo pendiente'));
-  return el('div', { class: 'fila' }, periodos, lateral);
+  // avisos del equipo: la carpeta no está, o hay una descarga en marcha (de otro ordenador o la automática de este)
+  const avisos = [];
+  if (d.error_equipo) avisos.push(el('div', { class: 'tarjeta' }, punto('p-mal'), d.error_equipo));
+  if (d.descargando) avisos.push(el('div', { class: 'tarjeta' }, punto('p-curso'), (d.descargando.propia
+    ? 'La descarga automática está en marcha en este ordenador desde las ' + d.descargando.desde
+    : 'Descargando ahora: ' + d.descargando.quien + ', desde las ' + d.descargando.desde) + '. Lo que ves se pondrá al día al terminar.'));
+  const fila = el('div', { class: 'fila' }, periodos, lateral);
+  return avisos.length ? el('div', { class: 'pila' }, ...avisos, fila) : fila;
+}
+
+// el ordenador que descargaba antes, cuando otro ha tomado el relevo: pasa a consultar la misma carpeta
+async function pasarAConsulta() {
+  const r = await api().unirse_equipo(estado.datos.carpeta);
+  if (!r.ok) { cs.aviso(r.mensaje); return; }
+  cs.aviso('Este ordenador ya solo consulta: descarga ' + r.resumen.quien);
+  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null;
+  await cargarInicio();
+  pintar();
 }
 
 // ------------------------------------------------------------------ descarga

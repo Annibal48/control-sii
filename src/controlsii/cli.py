@@ -18,13 +18,18 @@ def _cfg_o_asistente():
     return cfg
 
 
-def _solo_consulta(cfg):
-    """En un ordenador de consulta (modo equipo) no se descarga, no se programa ni se compara: lo hace el otro."""
+def _no_puede(cfg, en_curso=True, programada=False):
+    """Modo equipo: solo descarga, compara y programa el ordenador que figura como el que descarga (ni uno de
+    consulta ni el que descargaba antes), y no mientras descarga otro. Si no puede, lo dice (en la descarga
+    automática, también con un aviso de Windows) y devuelve True."""
     from controlsii import equipo
-    if not equipo.es_consulta(cfg):
+    motivo = equipo.puede_descargar(cfg, en_curso)
+    if not motivo:
         return False
-    ui.error('Este ordenador solo consulta lo que descarga %s. Para que descargue este, elige «Volver a configurar».'
-             % equipo.texto_quien(equipo.leer(cfg, equipo.EQUIPO)))
+    ui.error(motivo)
+    if programada:
+        from controlsii import notificar
+        notificar.avisar(cfg, {'error_general': motivo, 'sociedades': []}, None)
     return True
 
 
@@ -47,7 +52,7 @@ def cmd_descargar(a):
     if not cfg['sociedades']:
         ui.error('No hay ninguna sociedad configurada. Ejecuta: control-sii configurar')
         return 2
-    if _solo_consulta(cfg):
+    if _no_puede(cfg, programada=a.programada):
         return 2
     nifs = [n.upper() for n in (a.nif or [])]
     cod = descarga.ejecutar(cfg, nifs=nifs, todo=a.todo, programada=a.programada)
@@ -83,7 +88,7 @@ def cmd_cruzar(a):
     if cfg is None:
         ui.error('Control SII aún no está configurado. Ejecuta: control-sii configurar')
         return 2
-    if _solo_consulta(cfg):
+    if _no_puede(cfg):
         return 2
     return comparar.ejecutar(cfg, programada=getattr(a, 'programada', False))
 
@@ -248,7 +253,7 @@ def cmd_certificados(a):
 def cmd_programar(a):
     from controlsii import asistente, equipo
     cfg = _cfg_o_asistente()
-    if _solo_consulta(cfg):
+    if _no_puede(cfg, en_curso=False):
         return 2
     asistente.paso_programacion(cfg, numerado=False)
     C.guardar(cfg)

@@ -234,8 +234,10 @@ def ejecutar(cfg, nifs=None, todo=False, programada=False):
     if profunda:
         ui.info(f'Primera descarga del mes: también se repasan los {revisar} últimos meses cerrados.')
     ui.texto()
-    cod = _lanzar(args, env)
-    res = cerrar(cfg, profunda, nifs)
+    from controlsii import equipo
+    with equipo.descargando(cfg):  # el candado de la carpeta, para el resto del equipo
+        cod = _lanzar(args, env)
+        res = cerrar(cfg, profunda, nifs)
     resumen(res, cfg)
     return cod
 

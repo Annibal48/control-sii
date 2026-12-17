@@ -5,7 +5,7 @@ import argparse
 import json
 import os
 import shutil
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -187,3 +187,119 @@ def test_unirse_desde_la_ventana_y_desde_la_consola(tmp_path, monkeypatch, tarea
     monkeypatch.setenv('SII_CONFIG', str(tmp_path / 'marta' / 'config.json'))
     assert AS.paso_modo(C.nueva()) == 'consulta' and len(errores) == 1
     assert E.es_consulta(C.cargar())
+
+
+# ------------------------------------------------------------------ fase 2: un solo ordenador descarga, con candado
+def _sincronizar(origen, destino):
+    """Lo que hace OneDrive: lo publicado en una copia de la carpeta aparece en la otra."""
+    shutil.copytree(os.path.join(origen, E.CARPETA), os.path.join(destino, E.CARPETA), dirs_exist_ok=True)
+
+
+def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
+    import time
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    _, _, compartida = _luis(tmp_path, monkeypatch, ana)
+    reloj = [datetime(2026, 12, 15, 9, 0, 0)]
+    monkeypatch.setattr(E, '_ahora', lambda: reloj[0])
+    monkeypatch.setattr(E, 'LATIDO', 0.02)
+    ruta = os.path.join(ana['carpeta_datos'], E.CARPETA, E.CANDADO)
+    with E.descargando(ana):
+        c = E.candado(ana)
+        assert c['pc'] == 'PC-ANA' and c['inicio'] == '2026-12-15T09:00:00'
+        reloj[0] = datetime(2026, 12, 15, 9, 1, 0)  # se renueva cada minuto
+        fin = time.time() + 5
+        while json.load(open(ruta, encoding='utf-8'))['latido'] != '2026-12-15T09:01:00' and time.time() < fin:
+            time.sleep(0.02)
+        assert json.load(open(ruta, encoding='utf-8'))['latido'] == '2026-12-15T09:01:00'
+        # el ordenador de Luis lo ve (cuando OneDrive lo ha sincronizado)
+        _sincronizar(ana['carpeta_datos'], compartida)
+        monkeypatch.setattr(E, 'quien', lambda: {'pc': 'PC-LUIS', 'usuario': 'luis'})
+        d = A.Api().inicio()
+        assert d['descargando'] == {'quien': 'ana, en PC-ANA', 'desde': '09:00', 'propia': False}
+    assert not os.path.exists(ruta) and E.candado(ana) is None  # al terminar se quita
+    # uno de una descarga cortada a medias (sin renovar en un cuarto de hora) no cuenta
+    E._escribir(ruta, {'pc': 'PC-ANA', 'usuario': 'ana', 'inicio': '2026-12-15T09:00:00', 'latido': '2026-12-15T09:01:00'})
+    reloj[0] = datetime(2026, 12, 15, 9, 15, 0)
+    assert E.candado(ana) is not None
+    reloj[0] = datetime(2026, 12, 15, 9, 17, 0)
+    assert E.candado(ana) is None
+
+
+def test_solo_descarga_el_ordenador_que_figura_y_el_relevo(tmp_path, monkeypatch, tareas):
+    from controlsii import asistente as AS
+    from controlsii import cli, notificar
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    # el ordenador de Luis, configurado (por error) para descargar en la misma carpeta, que él tiene en otra ruta
+    compartida = str(tmp_path / 'luis' / 'Fiscal - Documentos' / 'Control SII')
+    shutil.copytree(ana['carpeta_datos'], compartida)
+    monkeypatch.setenv('SII_CONFIG', str(tmp_path / 'luis' / 'config.json'))
+    monkeypatch.setattr(E, 'quien', lambda: {'pc': 'PC-LUIS', 'usuario': 'luis'})
+    luis = dict(ana, carpeta_datos=compartida, rutas=dict(ana['rutas'], descargas_aeat=os.path.join(compartida, C.SUB_DESCARGAS)))
+    C.guardar(luis)
+    assert 'la descarga ahora ana, en PC-ANA' in E.puede_descargar(C.cargar())
+    avisos, errores = [], []
+    monkeypatch.setattr(notificar, 'avisar', lambda cfg, res, cruce: avisos.append(res['error_general']))
+    monkeypatch.setattr(ui, 'error', lambda t: errores.append(t))
+    assert cli.cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=True)) == 2
+    assert avisos and 'ana, en PC-ANA' in avisos[0]  # la descarga automática no se hace y Windows lo dice
+    assert cli.cmd_cruzar(argparse.Namespace(programada=False)) == 2 and cli.cmd_programar(None) == 2
+    assert 'ana, en PC-ANA' in A.Api().inicio()['aviso'] and A.Api().descargar()['ok'] is False
+    # el relevo: Luis guarda su configuración para descargar; desde entonces descarga él y el de Ana se para
+    AS.aplicar(C.cargar(), compartida, '2017/07', luis['sociedades'], {'frecuencia': 'manual'})
+    assert E.puede_descargar(C.cargar()) == '' and A.Api().inicio()['aviso'] == ''
+    _sincronizar(compartida, ana['carpeta_datos'])
+    monkeypatch.setenv('SII_CONFIG', str(tmp_path / 'ana' / 'config.json'))
+    monkeypatch.setattr(E, 'quien', lambda: {'pc': 'PC-ANA', 'usuario': 'ana'})
+    assert 'la descarga ahora luis, en PC-LUIS' in E.puede_descargar(C.cargar())
+
+
+def test_nadie_descarga_mientras_descarga_otro(tmp_path, monkeypatch, tareas):
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    with E.descargando(ana):  # Ana descarga; mientras, Luis toma el relevo
+        monkeypatch.setattr(E, 'quien', lambda: {'pc': 'PC-LUIS', 'usuario': 'luis'})
+        E.publicar(ana, certs=False)
+        assert E.puede_descargar(ana).startswith('Ya está descargando ana, en PC-ANA desde las ')
+        assert E.puede_descargar(ana, en_curso=False) == ''  # programar sí (no escribe nada ahora)
+
+
+def test_la_carpeta_del_equipo_no_esta(tmp_path, monkeypatch, tareas):
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    _, _, compartida = _luis(tmp_path, monkeypatch, ana)
+    shutil.rmtree(compartida)  # OneDrive dejó de sincronizarla
+    d = A.Api().inicio()
+    assert 'No encuentro la carpeta del equipo' in d['error_equipo'] and d['tiras']
+
+
+def test_escrituras_sin_ficheros_a_medias(tmp_path, monkeypatch):
+    import sii_actualizar
+    from openpyxl import Workbook
+    from controlsii import informe as INF
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    C.sincronizar_sociedades(ana)
+    temporales = [os.path.join(r, f) for r, _, fs in os.walk(tmp_path) for f in fs if f.startswith('~$') or f.endswith('.tmp')]
+    assert temporales == []
+    # la copia del motor a la carpeta compartida: con el temporal que OneDrive no sube y reintentando si está cogido
+    out, base = tmp_path / 'out', tmp_path / 'base'
+    (out / 'x').mkdir(parents=True)
+    (out / 'x' / 'a.csv').write_text('nuevo', encoding='utf-8')
+    reales, vistos = os.replace, []
+
+    def replace(a, b):
+        vistos.append(os.path.basename(a))
+        if len(vistos) < 3:
+            raise PermissionError(32, 'lo tiene otro proceso')
+        reales(a, b)
+    monkeypatch.setattr(os, 'replace', replace)
+    monkeypatch.setattr('time.sleep', lambda s: None)
+    assert sii_actualizar.publicar(str(out), str(base), [os.path.join('x', 'a.csv')]) == []
+    assert (base / 'x' / 'a.csv').read_text(encoding='utf-8') == 'nuevo' and vistos[0] == '~$a.csv.tmp'
+    # un informe abierto en Excel: no se queda a medias ni deja el temporal
+    monkeypatch.setattr(os, 'replace', lambda a, b: (_ for _ in ()).throw(PermissionError(32, 'abierto en Excel')))
+    with pytest.raises(PermissionError):
+        INF.guardar_libro(Workbook(), str(tmp_path / 'inf' / 'Informe.xlsx'))
+    assert os.listdir(tmp_path / 'inf') == []

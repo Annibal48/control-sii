@@ -364,11 +364,11 @@ def extraer(cfg, op, ruta=None, al_paso=None):
     ruta = ruta or ruta_por_defecto(cfg, op)
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     try:
-        wb.save(ruta)
+        INF.guardar_libro(wb, ruta)
     except PermissionError:  # el de ese nombre está abierto en Excel: se guarda con la hora
         base, ext = os.path.splitext(ruta)
         ruta = '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
-        wb.save(ruta)
+        INF.guardar_libro(wb, ruta)
     return ruta, resumen, avs
 
 

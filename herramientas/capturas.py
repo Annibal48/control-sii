@@ -1,6 +1,6 @@
 """Capturas de la ventana para el README, con un grupo de sociedades inventado.
 
-    uv run python herramientas/capturas.py [pantalla ...]
+    uv run python herramientas/capturas.py [pantalla ...] [--salida CARPETA]
 
 Monta en una carpeta temporal un grupo de ocho sociedades que no existen, con sus facturas del año. Sus NIF llevan el
 código de provincia 00, que Hacienda no asigna. Pide los datos de cada pantalla a la API real de la ventana
@@ -43,6 +43,9 @@ E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'intragrupo', 'sociedades', 'equipo', 'unirse']
+# solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, y el
+# que descargaba antes cuando otro ha tomado el relevo
+EXTRAS = ['descargando', 'relevo']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -327,7 +330,10 @@ const DEMO = %s;
 const PANTALLA = new URLSearchParams(location.search).get('p') || 'inicio';
 const copia = (v) => Promise.resolve(JSON.parse(JSON.stringify(v)));
 const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
-  : PANTALLA === 'unirse' ? { version: DEMO.inicio.version, configurado: false } : DEMO.inicio;
+  : PANTALLA === 'unirse' ? { version: DEMO.inicio.version, configurado: false }
+  : PANTALLA === 'descargando' ? Object.assign({}, DEMO.inicio_equipo, { descargando: { quien: DEMO.inicio_equipo.equipo.quien, desde: '09:00', propia: false } })
+  : PANTALLA === 'relevo' ? Object.assign({}, DEMO.inicio, { aviso: 'Esta carpeta la descarga ahora Luis, en PC-LUIS. Si tiene que descargarla este ordenador, elige «Volver a configurar» y guarda la configuración: así pasa a descargar este.' })
+  : DEMO.inicio;
 window.pywebview = { api: {
   inicio: () => copia(INICIO), actualizacion: () => copia({ hay: false }),
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
@@ -348,7 +354,7 @@ window.pywebview = { api: {
   marco.appendChild(app);
 })();
 setTimeout(async () => {
-  if (PANTALLA === 'inicio' || PANTALLA === 'equipo') return;
+  if (['inicio', 'equipo', 'descargando', 'relevo'].includes(PANTALLA)) return;
   if (PANTALLA === 'unirse') {  // la página para unirse, con la carpeta ya comprobada
     await ir('configurar', 'vista');
     await new Promise((r) => setTimeout(r, 50));
@@ -396,11 +402,11 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-def fotografiar(indice, pantallas, ancho=1600, alto=1000, escala=1.5):
-    os.makedirs(SALIDA, exist_ok=True)
+def fotografiar(indice, pantallas, salida=SALIDA, ancho=1600, alto=1000, escala=1.5):
+    os.makedirs(salida, exist_ok=True)
     url = 'file:///' + indice.replace('\\', '/')
     for p in pantallas:
-        destino = os.path.join(SALIDA, p + '.png')
+        destino = os.path.join(salida, p + '.png')
         subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
                         '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge'),
                         '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, alto),
@@ -410,10 +416,12 @@ def fotografiar(indice, pantallas, ancho=1600, alto=1000, escala=1.5):
 
 
 def main():
-    pantallas = [p for p in sys.argv[1:] if p in PANTALLAS] or PANTALLAS
+    args = sys.argv[1:]
+    salida = args[args.index('--salida') + 1] if '--salida' in args[:-1] else SALIDA
+    pantallas = [p for p in args if p in PANTALLAS + EXTRAS] or PANTALLAS
     try:
         grabado = grabar(datos())
-        fotografiar(pagina(grabado), pantallas)
+        fotografiar(pagina(grabado), pantallas, salida)
     finally:
         borrar(DEMO)
 

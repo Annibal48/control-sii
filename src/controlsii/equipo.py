@@ -8,6 +8,11 @@ pisan un fichero. Al guardar la configuración, al terminar cada descarga y cada
     equipo.json            quién descarga, su descarga automática y hasta cuándo valen sus certificados
     ultimo_resultado.json  la última descarga, sin las rutas de su ordenador
     ultimo_cruce.json      la última comparación con la contabilidad, con la ruta del informe relativa a la carpeta
+    descarga_en_curso.json el candado: mientras descarga, quién y desde cuándo (se renueva cada minuto)
+
+Solo descarga (y compara, que escribe el informe) el ordenador que figura en equipo.json: el que guardó la
+configuración como «Descarga de Hacienda» el último. Cualquier otro se para y dice quién descarga ahora; así, si se
+cambia de ordenador, el antiguo no sigue descargando por su cuenta con su descarga automática.
 
 Los ordenadores de consulta (configuración con «modo»: «consulta») leen de ahí, sacan las sociedades del
 SII_Sociedades.csv de la carpeta y no descargan, no programan nada ni comparan. Sus Excel van a su carpeta Documentos,
@@ -15,7 +20,7 @@ para no escribir en la compartida.
 """
 import json
 import os
-import time
+import threading
 from datetime import date, datetime
 
 from controlsii import config as C
@@ -24,6 +29,9 @@ CARPETA = '.control-sii'
 EQUIPO = 'equipo.json'
 RESULTADO = 'ultimo_resultado.json'
 CRUCE = 'ultimo_cruce.json'
+CANDADO = 'descarga_en_curso.json'
+LATIDO = 60  # segundos entre renovaciones del candado
+VIGENCIA = 15 * 60  # sin renovar en este tiempo, la descarga se cortó a medias (un apagón): el candado no cuenta
 LEEME = ('Esta carpeta la usa Control SII para que todo el equipo vea lo mismo: quién descarga, la última descarga y la '
          'última comparación con la contabilidad.\r\nLa escribe solo el ordenador que descarga. No borres ni cambies '
          'nada.\r\n')
@@ -35,6 +43,10 @@ def es_consulta(cfg):
 
 def carpeta(cfg):
     return os.path.join((cfg or {}).get('carpeta_datos') or '', CARPETA)
+
+
+def _ahora():
+    return datetime.now()
 
 
 def quien():
@@ -50,17 +62,10 @@ def texto_quien(info):
 
 
 def _escribir(ruta, datos):
-    tmp = ruta + '.tmp'
+    tmp = C.tmp_junto(ruta)
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(datos, f, ensure_ascii=False, indent=1, default=str)
-    for intento in range(6):  # el antivirus o la sincronización pueden negar la sustitución un instante
-        try:
-            os.replace(tmp, ruta)
-            return
-        except PermissionError:
-            if intento == 5:
-                raise
-            time.sleep(0.2 * (intento + 1))
+    C.reemplazar(tmp, ruta)
 
 
 def leer(cfg, nombre):
@@ -159,6 +164,84 @@ def documentos():
     except (AttributeError, OSError):
         pass
     return os.path.join(os.path.expanduser('~'), 'Documents')
+
+
+def candado(cfg):
+    """La descarga en curso en la carpeta (de este ordenador o de otro), o None. Uno sin renovar no cuenta."""
+    c = leer(cfg, CANDADO)
+    if not c or not c.get('pc'):
+        return None
+    try:
+        latido = datetime.fromisoformat(str(c.get('latido') or c.get('inicio')))
+    except ValueError:
+        return None
+    return c if (_ahora() - latido).total_seconds() <= VIGENCIA else None
+
+
+def puede_descargar(cfg, en_curso=True):
+    """'' si este ordenador puede descargar en la carpeta (y comparar y programar); si no, el motivo. Con
+    en_curso=False no cuenta una descarga en marcha de otro (para programar, que no escribe nada ahora)."""
+    info = leer(cfg, EQUIPO) or {}
+    if es_consulta(cfg):
+        return 'Este ordenador solo consulta: lo hace %s.' % texto_quien(info)
+    otro = (info.get('descarga') or {}).get('pc')
+    if otro and otro != quien()['pc']:
+        return ('Esta carpeta la descarga ahora %s. Si tiene que descargarla este ordenador, elige «Volver a '
+                'configurar» y guarda la configuración: así pasa a descargar este.' % texto_quien(info))
+    c = candado(cfg) if en_curso else None
+    if c and c.get('pc') != quien()['pc']:
+        return 'Ya está descargando %s desde las %s.' % (texto_quien({'descarga': c}), str(c.get('inicio'))[11:16])
+    return ''
+
+
+class _Descargando:
+    """El candado de la carpeta mientras dura la descarga: se escribe al empezar, se renueva cada minuto y se quita
+    al terminar. Si no se puede escribir, la descarga sigue igual (el candado es para avisar a los demás)."""
+
+    def __init__(self, cfg):
+        self.cfg, self.ruta, self.hilo, self.fin = cfg, None, None, threading.Event()
+
+    def __enter__(self):
+        if es_consulta(self.cfg) or not (self.cfg or {}).get('carpeta_datos') or not os.path.isdir(self.cfg['carpeta_datos']):
+            return self
+        try:
+            os.makedirs(carpeta(self.cfg), exist_ok=True)
+            self.datos = dict(quien(), inicio=_ahora().isoformat(timespec='seconds'))
+            self.ruta = os.path.join(carpeta(self.cfg), CANDADO)
+            self._latir()
+            self.hilo = threading.Thread(target=self._bucle, daemon=True)
+            self.hilo.start()
+        except OSError:
+            self.ruta = None
+        return self
+
+    def _latir(self):
+        self.datos['latido'] = _ahora().isoformat(timespec='seconds')
+        _escribir(self.ruta, self.datos)
+
+    def _bucle(self):
+        while not self.fin.wait(LATIDO):
+            try:
+                self._latir()
+            except OSError:
+                pass
+
+    def __exit__(self, *exc):
+        self.fin.set()
+        if self.hilo is not None:
+            self.hilo.join(timeout=5)
+        if self.ruta:
+            c = leer(self.cfg, CANDADO)
+            if not c or c.get('pc') == self.datos['pc']:  # nunca el candado de otro
+                try:
+                    os.remove(self.ruta)
+                except OSError:
+                    pass
+        return False
+
+
+def descargando(cfg):
+    return _Descargando(cfg)
 
 
 def revisar(texto):

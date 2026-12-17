@@ -184,12 +184,11 @@ def _flujos():
     }
 
 
-def _solo_consulta(cfg):
-    """El motivo si este ordenador solo consulta (modo equipo): descargar, programar y comparar los hace el otro."""
+def _no_puede(cfg, en_curso=True):
+    """Modo equipo: el motivo si este ordenador no puede descargar, comparar o programar (solo lo hace el que
+    figura como el que descarga, y no mientras descarga otro); '' si puede."""
     from controlsii import equipo as E
-    if not E.es_consulta(cfg):
-        return ''
-    return 'Este ordenador solo consulta: lo hace %s.' % E.texto_quien(E.leer(cfg, E.EQUIPO))
+    return E.puede_descargar(cfg, en_curso) if cfg else ''
 
 
 # ------------------------------------------------------------------ datos del Inicio
@@ -421,7 +420,7 @@ class Api:
             return datos
         try:
             ctl = X.control(X.carpeta_consolidado(cfg))
-        except X.SinDatos:
+        except (X.SinDatos, OSError):  # OSError: la carpeta del equipo no está (OneDrive sin sincronizar)
             ctl = {}
         res = _estado_ultima(cfg)
         ultima = None
@@ -439,6 +438,20 @@ class Api:
             info = E.leer(cfg, E.EQUIPO) or {}
             datos['equipo'] = {'quien': E.texto_quien(info), 'publicado': bool(info)}
             datos['programa'] = P.describir(info.get('programacion')) if info else 'la decide el ordenador que descarga'
+            if not os.path.isdir(cfg.get('carpeta_datos') or ''):
+                datos['error_equipo'] = ('No encuentro la carpeta del equipo (%s). Si está en SharePoint o en Teams, '
+                                         'comprueba que OneDrive la está sincronizando.' % cfg.get('carpeta_datos'))
+        else:
+            datos['aviso'] = E.puede_descargar(cfg, en_curso=False)  # la descarga ahora otro ordenador
+        c = E.candado(cfg)
+        if c and not self._descargando:  # una descarga en marcha: de otro, o la automática de este
+            datos['descargando'] = {'quien': E.texto_quien({'descarga': c}), 'desde': str(c.get('inicio'))[11:16],
+                                    'propia': c.get('pc') == E.quien()['pc']}
+        f = str((res or {}).get('fecha') or '')
+        try:
+            datos['dias_ultima'] = (date.today() - date.fromisoformat(f[:10])).days if f else None
+        except ValueError:
+            datos['dias_ultima'] = None
         return datos
 
     def texto(self, clave):
@@ -473,7 +486,7 @@ class Api:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado: elige «Volver a configurar».'}
         if self._puente is not None:
             return {'ok': False, 'mensaje': 'Termina o cancela lo que tienes abierto antes de descargar.'}
-        motivo = _solo_consulta(cfg)
+        motivo = _no_puede(cfg)
         if motivo:
             return {'ok': False, 'mensaje': motivo}
         self._descargando = True
@@ -488,8 +501,10 @@ class Api:
             if profunda:
                 self._js('cs.evento', {'tipo': 'nota', 'texto': 'Primera descarga del mes: también se repasan los '
                                                                 '%d últimos meses cerrados' % revisar})
-            _, otras = D.lanzar(args, env, lambda e: self._js('cs.evento', e))
-            res = D.cerrar(cfg, profunda)
+            from controlsii import equipo as E
+            with E.descargando(cfg):  # el candado de la carpeta, para el resto del equipo
+                _, otras = D.lanzar(args, env, lambda e: self._js('cs.evento', e))
+                res = D.cerrar(cfg, profunda)
         except Exception as e:  # noqa: BLE001
             from controlsii import problema
             problema.registrar_error(e)
@@ -815,7 +830,7 @@ class Api:
         if self._descargando:
             return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
         if clave in ('comparar', 'programar'):
-            motivo = _solo_consulta(C.cargar())
+            motivo = _no_puede(C.cargar(), en_curso=clave == 'comparar')
             if motivo:
                 return {'ok': False, 'mensaje': motivo}
         p = self._puente = PuenteWeb(self, clave)

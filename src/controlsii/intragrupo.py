@@ -249,11 +249,11 @@ def escribir(cfg, op, calc, ruta=None):
                                                                    op['texto_hasta'].replace('/', '-')))
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     try:
-        wb.save(ruta)
+        INF.guardar_libro(wb, ruta)
     except PermissionError:  # abierto en Excel: se guarda con la hora
         base, ext = os.path.splitext(ruta)
         ruta = '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
-        wb.save(ruta)
+        INF.guardar_libro(wb, ruta)
     return ruta
 
 
