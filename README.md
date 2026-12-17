@@ -23,7 +23,7 @@ Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEA
 | **Programa contable** | Solo el ERP del módulo | Cualquiera: basta un Excel o CSV del libro de IVA |
 | **Quién lo usa** | Un programador lo integra | El departamento fiscal lo instala con una línea, sin permisos de administrador |
 | **Facturas que tus proveedores han declarado** | Rara vez | Las descarga y avisa de las que no tienes contabilizadas |
-| **Varias sociedades** | Una por instalación o configuración | Todas a la vez, con consolidado y cruce intragrupo |
+| **Varias sociedades** | Las del ERP, cada una con su configuración | Todas a la vez, con consolidado y cruce intragrupo |
 | **Riesgo al probarlo** | Puede presentar o modificar registros | Ninguno: solo consulta |
 
 ---
