@@ -44,6 +44,7 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Inicio[/]                         carpeta, sociedades y cómo fue la última descarga.
 [bold]Descargar de Hacienda[/]          descarga los meses pendientes de todas las sociedades.
 [bold]Comparar con mi contabilidad[/]   cruza el SII con los libros de IVA de la carpeta de libros.
+[bold]Cruce intragrupo[/]               lo emitido entre sociedades del grupo frente a lo recibido.
 [bold]Excel por periodos[/]             las facturas del SII de unas fechas, para una auditoría o una inspección.
 [bold]Sociedades y certificados[/]      qué certificado tiene cada sociedad y hasta cuándo vale.
 [bold]Abrir la carpeta[/]               abre la carpeta donde está todo.
@@ -52,7 +53,7 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Ayuda[/]                          esta pantalla.
 
 El menú está siempre a la izquierda. Muévete con ↑ ↓ (a la derecha ves qué hace cada opción) y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
-Comparar, Excel por periodos, Descarga automática y Volver a configurar hacen preguntas, y se contestan aquí mismo:
+Comparar, Cruce intragrupo, Excel por periodos, Descarga automática y Volver a configurar hacen preguntas, y se contestan aquí mismo:
   • un campo de texto: ya trae la respuesta propuesta; Intro la acepta o escribe otra.
   • Sí / No: Intro elige el botón marcado; también vale pulsar S o N.
   • una lista: ↑ ↓ e Intro.

@@ -131,6 +131,54 @@ def cmd_extraer(a):
     return 0
 
 
+def cmd_intragrupo(a):
+    """Cruce intragrupo: lo emitido entre sociedades del grupo frente a lo recibido. Con --desde no pregunta nada."""
+    from controlsii import extraer as X
+    from controlsii import intragrupo as G
+    cfg = C.cargar()
+    if cfg is None:
+        ui.error('Control SII aún no está configurado. Ejecuta: control-sii configurar')
+        return 2
+    desde = getattr(a, 'desde', None)
+    if desde:
+        hasta = getattr(a, 'hasta', None) or desde
+        try:
+            op = {'desde': X.limite(desde), 'hasta': X.limite(hasta, True), 'texto_desde': desde, 'texto_hasta': hasta}
+        except ValueError:
+            ui.error('No entiendo las fechas: usa un mes (2026/03), un día (15/03/2026) o un año (2026).')
+            return 2
+        if op['hasta'] < op['desde']:
+            ui.error('«Hasta» es anterior a «Desde».')
+            return 2
+    else:
+        op = G.preguntar(cfg)
+        if op is None:
+            return 0
+    ui.texto()
+    try:
+        ruta, cuenta, parejas, avs = G.ejecutar_cruce(cfg, op, ruta=getattr(a, 'salida', None), al_paso=ui.info)
+    except (X.SinDatos, ValueError) as e:
+        ui.error(str(e))
+        return 1
+    ui.texto()
+    if ruta is None:
+        ui.aviso('No hay facturas entre sociedades del grupo en esas fechas.')
+        return 0
+    revisar = sum(n for k, n in cuenta.items() if k != G.CUADRA)
+    (ui.ok if not revisar else ui.aviso)('%d facturas intragrupo: %d cuadran y %d para revisar'
+                                         % (sum(cuenta.values()), cuenta.get(G.CUADRA, 0), revisar))
+    ui.campos([(k, str(cuenta[k])) for k in G.ORDEN if cuenta.get(k) and k != G.CUADRA] + [('Fichero', ui.escape(ruta))])
+    peores = [f for f in parejas if abs(f[6]) > G.TOLERANCIA][:5]
+    if peores:
+        ui.texto()
+        ui.texto('[bold]Parejas con más diferencia de base[/] (emitido − recibido):')
+        ui.tabla(['Emisor', 'Receptor', 'Diferencia'], [[ui.escape(f[0]), ui.escape(f[1]), _eur(f[6])] for f in peores],
+                 justificar={2: 'right'})
+    if not desde and ui.si_no('¿Abro el Excel?', True):
+        X.abrir(ruta)
+    return 0
+
+
 def cmd_actualizar(a):
     from controlsii import actualizar
     ui.titulo('Buscar actualizaciones')
@@ -261,6 +309,7 @@ def menu(clasico=False):
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
         ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),
+        ('Cruce intragrupo', lambda: cmd_intragrupo(argparse.Namespace(desde=None))),
         ('Excel por periodos (auditoría, inspección)', lambda: cmd_extraer(argparse.Namespace(desde=None))),
         ('Abrir la carpeta de Control SII', lambda: cmd_abrir(None)),
         ('Sociedades y certificados', lambda: cmd_certificados(None)),
@@ -269,7 +318,7 @@ def menu(clasico=False):
         ('Ayuda', lambda: cmd_ayuda(None)),
         ('Salir', None),
     ]
-    grupos = {0: 'Trabajo', 2: 'Consultar', 5: 'Ajustes', 7: ''}
+    grupos = {0: 'Trabajo', 3: 'Consultar', 6: 'Ajustes', 8: ''}
     while True:
         cmd_estado(None)
         ui.texto()
@@ -310,6 +359,10 @@ def main(argv=None):
     e.add_argument('--contraparte', help='solo un cliente o proveedor (NIF o parte del nombre)')
     e.add_argument('--desglose', action='store_true', help='añadir el desglose por tipo de IVA')
     e.add_argument('--salida', help='ruta del Excel (por defecto, en la carpeta de informes)')
+    g = sp.add_parser('intragrupo', help='cruzar lo emitido entre sociedades del grupo con lo recibido (sin --desde, pregunta)')
+    g.add_argument('--desde', help='un mes (2026/01), un día (15/01/2026) o un año (2026), por fecha de expedición')
+    g.add_argument('--hasta', help='igual que --desde; si falta, el mismo')
+    g.add_argument('--salida', help='ruta del Excel (por defecto, en la carpeta de informes)')
     sp.add_parser('actualizar', help='buscar e instalar una versión nueva')
     sp.add_parser('certificados', help='sociedades y estado de sus certificados')
     sp.add_parser('programar', help='cambiar la descarga automática')
@@ -322,7 +375,7 @@ def main(argv=None):
         if not a.cmd:
             return sys.exit(menu(a.clasico))
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
-             'extraer': cmd_extraer,
+             'extraer': cmd_extraer, 'intragrupo': cmd_intragrupo,
              'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
              'ayuda': cmd_ayuda}[a.cmd]

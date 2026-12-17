@@ -99,6 +99,21 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 
 Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
 
+### Cruce intragrupo
+
+Si tienes varias sociedades de un mismo grupo, **Cruce intragrupo** comprueba que lo que cada una ha emitido a otra está igual en las recibidas de la otra, según el SII. Empareja por número de factura (sin espacios, signos ni ceros a la izquierda) y, si no casa, por fecha e importe. Solo preguntas desde y hasta (fecha de expedición).
+
+| Resultado | Qué significa |
+|---|---|
+| **Cuadra** | mismo número, fecha e importes (0,02 € de margen) |
+| **Importe distinto** | la base o la cuota no coinciden |
+| **Fecha distinta** | mismos importes, otra fecha de expedición |
+| **Número distinto** | misma fecha e importe con otro número: probablemente la misma factura escrita de otra forma |
+| **Solo emitida** | la emisora la tiene y la receptora no (avisa si las recibidas de la receptora aún no están cerradas) |
+| **Solo recibida** | la receptora la tiene y la emisora no |
+
+El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferencia por pareja de sociedades, útil para las eliminaciones de la consolidación, la lista de facturas para revisar y las que cuadran. Con inversión del sujeto pasivo solo compara la base. Las anuladas no se cruzan. También sin preguntas: `control-sii intragrupo --desde 2026/01 --hasta 2026/06`.
+
 ### Excel por periodos (auditoría, inspección)
 
 Cuando te piden las facturas de unas fechas concretas, elige **Excel por periodos** en el menú:
@@ -161,6 +176,6 @@ También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--
   - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
   - Los libros contables se leen con tope de tamaño, filas y columnas.
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
-- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | extraer --desde ... | actualizar | certificados | programar | estado | abrir | desinstalar]`.
+- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.

@@ -64,7 +64,7 @@ def _impresion(ws, ultima_col, fila_cab):
 
 
 def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=None, unidades=None, total=None,
-          rotulo=None):
+          rotulo=None, colores=None):
     """Tabla con cabecera en la fila 6 y datos desde la columna B. total: columnas (desde 0) que se suman en una
     fila final de total, con fórmula."""
     ws = wb.create_sheet(titulo)
@@ -91,7 +91,7 @@ def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=N
                 cel.number_format = fm
                 cel.alignment = Alignment(horizontal='right' if fm != FMT_FECHA else 'left')
         if col_estado is not None:
-            color = COLORES.get(f[col_estado])
+            color = (colores or COLORES).get(f[col_estado])
             if color:
                 ws.cell(i, c0 + col_estado).fill = PatternFill('solid', fgColor=color)
     ult = r0 + len(filas)

@@ -39,6 +39,7 @@ MENU = [
     ('inicio', 'Inicio'),
     ('descargar', 'Descargar de Hacienda'),
     ('comparar', 'Comparar con mi contabilidad'),
+    ('intragrupo', 'Cruce intragrupo'),
     (None, 'Consultar'),
     ('extraer', 'Excel por periodos'),
     ('sociedades', 'Sociedades y certificados'),
@@ -57,6 +58,7 @@ AVISOS = {'siempre': 'siempre', 'incidencias': 'solo si hay algo que revisar', '
 FLUJOS = {
     'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
     'extraer': lambda: cli.cmd_extraer(argparse.Namespace(desde=None)),
+    'intragrupo': lambda: cli.cmd_intragrupo(argparse.Namespace(desde=None)),
     'programar': lambda: cli.cmd_programar(None),
     'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
 }
@@ -115,6 +117,23 @@ def _ficha(clave, cfg, descargando=False):
             ui.aviso('No hay ningún libro de IVA todavía: exporta el de tu contabilidad (Excel o CSV) a esa carpeta')
         ui.texto()
         ui.info('Intro para empezar. Con un formato nuevo te pregunta qué columna es cada dato. Esc cancela')
+    elif clave == 'intragrupo':
+        ui.titulo('Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido')
+        ui.texto()
+        if cfg is None or len(cfg['sociedades']) < 2:
+            ui.aviso('Necesita al menos dos sociedades configuradas')
+            return
+        ui.texto('Empareja cada factura emitida de una sociedad a otra con la que la otra tiene recibida en el SII, por '
+                 'número (y, si no casa, por fecha e importe). Te dice cuáles cuadran, cuáles tienen otro importe, otra '
+                 'fecha u otro número, y cuáles solo están en un lado.')
+        ui.texto()
+        ui.texto('El Excel lleva la diferencia por pareja de sociedades (útil para las eliminaciones de la '
+                 'consolidación) y la lista de facturas para revisar.')
+        ui.texto()
+        ui.campos([('Sociedades', str(len(cfg['sociedades']))),
+                   ('Se guarda en', ruta(r.get('informes') or os.path.join(datos, C.SUB_INFORMES)))])
+        ui.texto()
+        ui.info('Intro para empezar. Usa lo ya descargado: no consulta a Hacienda. Esc cancela')
     elif clave == 'extraer':
         ui.titulo('Excel por periodos', 'Las facturas del SII que te pidan (una auditoría, una inspección), en un Excel')
         ui.texto()
