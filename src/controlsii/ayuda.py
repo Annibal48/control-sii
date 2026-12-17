@@ -120,6 +120,20 @@ signos, pero tiene que ser el mismo número.
 [bold]Si nada de esto lo resuelve[/]: elige «Enviar un problema» en el menú. Prepara un informe con los datos de las
 sociedades tapados, te lo enseña y lo abre en tu correo para que lo envíes tú."""),
 
+        ('Estadísticas', """
+En la ventana, «Estadísticas» enseña lo que dice el SII descargado (no la contabilidad), por periodo de liquidación
+y sin las anuladas:
+
+[bold]IVA según el SII[/]: por mes y sociedad, el repercutido, el recargo, el IVA autoliquidado (inversión del sujeto
+pasivo e intracomunitarias), el deducible y el resultado. Sirve para cuadrar con el 303 o el 322.
+
+[bold]Plazos de envío[/]: emitidas, 4 días hábiles desde la expedición; recibidas, 4 desde el registro contable y antes
+del día 16 del mes siguiente (en 2017 eran 8). La posible sanción es orientativa: un 0,5 % del importe de cada factura
+llevada tarde, con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad (art. 200.3 de la LGT).
+
+[bold]Clientes y proveedores[/] principales, y el [bold]estado en la AEAT y el cuadre[/]: qué parte de las facturas
+han contrastado ya tus clientes y proveedores."""),
+
         ('Trabajar en equipo', """
 Varias personas del departamento pueden ver lo mismo: un ordenador descarga y los demás consultan.
 

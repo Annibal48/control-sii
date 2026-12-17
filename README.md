@@ -32,6 +32,8 @@ Lo deja todo en Excel, por sociedad y consolidado, y lo actualiza solo, cada sem
 
 Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Excel o CSV exportado), lo compara con el SII y te dice qué facturas **no se han enviado**, cuáles se enviaron **con otro importe** y qué facturas de proveedores **no tienes contabilizadas**.
 
+En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío con la posible sanción, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte.
+
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
 Todo esto es posible gracias a los servicios que la **Agencia Tributaria (AEAT)** pone a disposición de los contribuyentes en su sede electrónica para el [Suministro Inmediato de Información (SII)](https://sede.agenciatributaria.gob.es/Sede/iva/suministro-inmediato-informacion.html): la exportación de los libros registro y el servicio web de consulta de las facturas que los proveedores han declarado. Control SII solo los usa para consultar, con el certificado de cada sociedad. No es una herramienta oficial de la AEAT ni está respaldada por ella.
@@ -162,6 +164,21 @@ El Excel queda en `3. Informes` con una hoja **Procedencia** (qué se pidió, de
 
 En la consola es **Excel por periodos**. También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--por periodo|expedicion|presentacion] [--libros ambos|emitidas|recibidas] [--nif ...] [--contraparte ...] [--desglose]`.
 
+### Estadísticas
+
+<p align="center"><img src="docs/capturas/estadisticas.png" alt="Estadísticas: el resultado del IVA, el porcentaje de facturas enviadas en plazo, la posible sanción y el gráfico del IVA devengado y deducible de cada mes" width="100%"></p>
+
+Todo según lo registrado en el SII, no según la contabilidad: cada factura cuenta en su periodo de liquidación y las anuladas no suman. Elige la sociedad (o todas) y desde y hasta.
+
+| Bloque | Qué enseña |
+|:---|:---|
+| **IVA según el SII** | por mes y por sociedad: el repercutido, el recargo de equivalencia, el IVA autoliquidado (inversión del sujeto pasivo e intracomunitarias), el deducible y el resultado, para cuadrar con el 303 o el 322 |
+| **Plazos de envío** | qué parte de las facturas llegó al SII en plazo (4 días hábiles; 8 en 2017) por libro, sociedad y mes, las que más tarde llegaron y la posible sanción por retraso |
+| **Clientes y proveedores** | los diez que más te facturan y a los que más facturas, con su peso, marcando los del grupo |
+| **Estado en la AEAT y cuadre** | correctas, aceptadas con errores y anuladas, y qué parte han contrastado ya tus clientes y proveedores |
+
+La posible sanción es orientativa: un 0,5 % del importe de cada factura llevada tarde al SII, con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad (art. 200.3 de la Ley General Tributaria), sin reducciones.
+
 ### Sociedades y certificados
 
 <p align="center"><img src="docs/capturas/sociedades.png" alt="Sociedades y certificados: el certificado de cada sociedad, uno que caduca en 24 días y otro que falta" width="100%"></p>
@@ -261,6 +278,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
+- **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
 - **Modo equipo**: `src/controlsii/equipo.py`. El ordenador que descarga publica en `<carpeta de datos>\.control-sii` quién descarga, su descarga automática, la caducidad de sus certificados y el resumen de la última descarga y de la última comparación, sin rutas de su ordenador. Los de consulta leen de ahí y sacan las sociedades del `SII_Sociedades.csv` de la carpeta. Solo descarga, compara y programa el ordenador que figura en `equipo.json`; mientras descarga, un candado (`descarga_en_curso.json`, renovado cada minuto y caducado a los 15 sin renovar) se lo dice a los demás. Todo lo que se escribe en la carpeta pasa por un temporal `~$…`, que OneDrive no sincroniza, y se sustituye de una vez.
 - **Actualizaciones**: al abrir el menú se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes).
 

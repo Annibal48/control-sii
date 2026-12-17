@@ -559,6 +559,24 @@ class Api:
                 'suma': {'base': round(sum(r['base'] for r in vivas), 2), 'cuota': round(sum(r['cuota'] for r in vivas), 2),
                          'total': round(sum(r['total'] for r in vivas), 2)}}
 
+    def estadisticas(self, filtro):
+        """Las estadísticas según el SII de las facturas cuyo periodo va de «desde» a «hasta» (de una sociedad o de todas)."""
+        from controlsii import cruce
+        from controlsii import estadisticas as S
+        from controlsii import extraer as X
+        cfg = C.cargar()
+        if cfg is None:
+            return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
+        try:
+            _, nif, _, d, h, _ = _filtro(dict(filtro or {}, libro='ambos', por='periodo'))
+            dir_cons = X.carpeta_consolidado(cfg)
+        except (ValueError, X.SinDatos) as e:
+            return {'ok': False, 'mensaje': str(e)}
+        res = S.calcular(S.facturas(dir_cons, 'emitidas'), S.facturas(dir_cons, 'recibidas'), d, h, nif=nif or None,
+                         sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
+                         festivos=cruce.festivos_nacionales(range(d.year, h.year + 2)))
+        return dict(res, ok=True, desde='%d/%02d' % (d.year, d.month), hasta='%d/%02d' % (h.year, h.month))
+
     def exportar(self, filtro, desglose=False):
         """El Excel por periodos (con hoja de procedencia) de lo que enseña la pantalla, y lo abre."""
         from controlsii import extraer as X

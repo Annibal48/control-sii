@@ -39,6 +39,7 @@ const ICONOS = {
   comparar: 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
   intragrupo: 'M7 7h10M7 7l3-3M7 7l3 3M17 17H7m10 0-3-3m3 3-3 3',
   datos: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 10h18M9 10v10',
+  estadisticas: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
   sociedades: 'M5 3h14v18H5zM9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1',
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
@@ -50,7 +51,8 @@ const ICONOS = {
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
-  ['Consultar', [['datos', 'Datos descargados', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
+  ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
+                 ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
   ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'vista'],
                ['ayuda', 'Ayuda', 'texto'], ['problema', 'Enviar un problema', 'flujo']]],
@@ -61,6 +63,7 @@ const TITULOS = {
   comparar: ['Comparar con mi contabilidad', 'Cruza el SII con tu libro de IVA y te dice qué revisar'],
   intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
+  estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
@@ -91,6 +94,7 @@ const estado = {
   intra: { desde: '', hasta: '', r: null, filtro: 'todas', cargando: false, todas: false },
   comp: null, compFiltro: 'todas',
   socs: null,
+  est: { f: null, r: null, cargando: false },  // estadísticas
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
   nueva: null, nuevaOculta: false,  // versión nueva en GitHub
 };
@@ -143,6 +147,7 @@ async function ir(clave, tipo) {
     if (tipo === 'texto') cargarTexto(clave);
     if (clave === 'inicio') cargarInicio();
     if (clave === 'datos') prepararDatos();
+    if (clave === 'estadisticas') prepararEst();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
@@ -162,7 +167,7 @@ function pintar() {
   pintarMenu();
   const c = $('#contenido'); c.replaceChildren();
   const v = estado.vista;
-  const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, comparar: vistaComparar,
+  const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, estadisticas: vistaEst, comparar: vistaComparar,
     intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
@@ -464,6 +469,249 @@ function vistaDatos() {
     for (const a of estado.davisos) partes.push(el('div', { class: 'nota', style: 'margin-top: 8px' }, punto('p-aviso'), a));
   }
   return el('div', { class: 'pila' }, ...partes);
+}
+
+// ------------------------------------------------------------------ estadísticas (según el SII)
+async function prepararEst() {
+  const o = await opciones();
+  if (!o.ok) { cs.aviso(o.mensaje); return; }
+  if (!estado.est.f) estado.est.f = { nif: '', desde: o.desde, hasta: o.hasta };
+  if (!estado.est.r) cargarEst();
+  else if (estado.vista === 'estadisticas') pintar();
+}
+
+async function cargarEst() {
+  const e = estado.est;
+  e.cargando = true; if (estado.vista === 'estadisticas') pintar();
+  const r = await api().estadisticas(e.f);
+  e.cargando = false;
+  if (!r.ok) cs.aviso(r.mensaje); else e.r = r;
+  if (estado.vista === 'estadisticas') pintar();
+}
+
+const pct = (x) => (x === null || x === undefined ? '–' : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(x) + ' %');
+const compacto = new Intl.NumberFormat('es-ES', { notation: 'compact', maximumFractionDigits: 1 });
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, props) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(props || {})) n.setAttribute(k, v);
+  return n;
+}
+function svgTexto(x, y, texto, ancla, clase) {
+  const t = svgEl('text', { x, y, 'text-anchor': ancla, class: clase }); t.textContent = texto; return t;
+}
+function pasoBonito(bruto) {
+  const e = Math.pow(10, Math.floor(Math.log10(bruto))), f = bruto / e;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+}
+// columna con 4 px redondeados en el extremo del dato y recta en la base
+function columna(x, w, yv, y0, clase) {
+  const h = Math.abs(y0 - yv), r = Math.min(4, w / 2, h);
+  if (h < 0.5) return svgEl('path', { d: '', class: clase });
+  const s = yv < y0 ? 1 : -1;
+  const d = `M${x},${y0}V${yv + s * r}Q${x},${yv} ${x + r},${yv}H${x + w - r}Q${x + w},${yv} ${x + w},${yv + s * r}V${y0}Z`;
+  return svgEl('path', { d, class: clase });
+}
+
+// barra fina dividida en partes ([n, texto, clase]); los nombres y cifras van en la lista de al lado
+function segmentos(partes) {
+  const total = partes.reduce((a, [n]) => a + n, 0);
+  const b = el('div', { class: 'seg-barra', role: 'img',
+    'aria-label': partes.map(([n, t]) => t + ': ' + ent(n)).join(', ') });
+  for (const [n, t, clase] of partes) if (n > 0) b.append(el('i', { class: clase, style: 'flex: ' + n, title: t + ': ' + ent(n) + ' (' + pct(n * 100 / total) + ')' }));
+  return b;
+}
+function listaPartes(partes) {
+  const total = partes.reduce((a, [n]) => a + n, 0);
+  return el('div', { class: 'lista-partes' }, ...partes.map(([n, t, clase]) => el('div', {}, punto(clase), el('span', { text: t }),
+    el('span', { class: 'm cifra-parte', text: ent(n) + (total ? ' · ' + pct(n * 100 / total) : '') }))));
+}
+
+function kpi(etiqueta, valor, detalle) {
+  return el('div', { class: 'kpi' }, el('div', { class: 'etiqueta', text: etiqueta }), el('div', { class: 'kpi-valor', text: valor }),
+    detalle ? el('div', { class: 'nota', text: detalle }) : null);
+}
+
+function vistaEst() {
+  const o = estado.opciones, e = estado.est, f = e.f;
+  if (!o || !f) return cargando('Preparando…');
+  const enter = (ev) => { if (ev.key === 'Enter') cargarEst(); };
+  const soc = el('select', { class: 'campo', 'aria-label': 'Sociedad', style: 'width: 240px', onchange: (ev) => { f.nif = ev.target.value; cargarEst(); } },
+    el('option', { value: '', text: 'Todas las sociedades' }), ...o.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: f.nif === s.nif })));
+  const desde = campo({ value: f.desde, class: 'campo m', style: 'width: 120px', 'aria-label': 'Desde', title: 'Un mes (2026/01) o un año', oninput: (ev) => { f.desde = ev.target.value; }, onkeydown: enter });
+  const hasta = campo({ value: f.hasta, class: 'campo m', style: 'width: 120px', 'aria-label': 'Hasta', oninput: (ev) => { f.hasta = ev.target.value; }, onkeydown: enter });
+  const partes = [el('div', { class: 'filtros' }, soc, el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta),
+    el('button', { class: 'btn2', onclick: cargarEst }, 'Ver'),
+    el('span', { class: 'nota', text: 'Por periodo de liquidación del SII. Las anuladas no cuentan.' }))];
+  const r = e.r;
+  if (!r) { if (e.cargando) partes.push(cargando('Calculando…')); return el('div', { class: 'pila' }, ...partes); }
+  const todas = !f.nif;
+  if (!r.facturas.emitidas && !r.facturas.recibidas) {
+    partes.push(el('div', { class: 'tarjeta', text: 'Ninguna factura en el SII con esos filtros.' }));
+    return el('div', { class: 'pila' }, ...partes);
+  }
+  partes.push(el('div', { class: 'pila' + (e.cargando ? ' recargando' : '') }, kpisEst(r), tarjetaIva(r, todas), tarjetaPlazos(r, todas),
+    el('div', { class: 'dos-col' }, tarjetaRanking('Clientes principales', r.contrapartes.clientes),
+      tarjetaRanking('Proveedores principales', r.contrapartes.proveedores)),
+    tarjetaEstado(r)));
+  return el('div', { class: 'pila' }, ...partes);
+}
+
+function kpisEst(r) {
+  const t = r.iva.total, pe = r.plazos.emitidas, pr = r.plazos.recibidas;
+  return el('div', { class: 'kpis' },
+    kpi('Resultado del IVA', eur(t.resultado), 'Devengado ' + eur(t.devengado) + ' · deducible ' + eur(t.deducible)),
+    kpi('Emitidas en plazo', pct(pe.pct_en_plazo), ent(pe.en_plazo) + ' de ' + ent(pe.facturas - pe.sin_fecha)),
+    kpi('Recibidas en plazo', pct(pr.pct_en_plazo), ent(pr.en_plazo) + ' de ' + ent(pr.facturas - pr.sin_fecha)),
+    kpi('Posible sanción por retraso', eur(r.plazos.sancion.total), 'Orientativa, sin reducciones'));
+}
+
+// ---- IVA según el SII
+const COLS_IVA = [['repercutido', 'Repercutido'], ['recargo', 'Recargo'], ['autoliquidado', 'Autoliquidado'], ['devengado', 'Devengado'],
+  ['deducible', 'Deducible'], ['resultado', 'Resultado']];
+function filaIva(etiqueta, m, total, cols) {
+  return el('tr', { class: total ? 'fila-total' : '' }, el('td', { class: 'm', text: etiqueta }),
+    ...cols.map(([k]) => el('td', { class: 'num', style: k === 'resultado' ? 'font-weight: 500' : (k === 'devengado' || k === 'deducible' ? '' : 'color: var(--texto-2)'), text: eur(m[k]) })));
+}
+
+function tarjetaIva(r, todas) {
+  const iva = r.iva;
+  // recargo y autoliquidado solo si alguna vez los hay en el periodo
+  const cols = COLS_IVA.filter(([k]) => !['recargo', 'autoliquidado'].includes(k) || iva.meses.some((m) => Math.abs(m[k]) > 0.005));
+  const ley = el('div', { class: 'leyenda' }, el('span', {}, el('i', { class: 'muestra b-devengado' }), 'Devengado'),
+    el('span', {}, el('i', { class: 'muestra b-deducible' }), 'Deducible'));
+  const partes = [el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'IVA según el SII' }), ley),
+    el('p', { class: 'nota', text: 'Devengado: repercutido, recargo de equivalencia e IVA autoliquidado (inversión del sujeto pasivo e intracomunitarias). Deducible: la cuota deducible registrada. Sirve para cuadrar con el 303 o el 322.' }),
+    graficoIva(iva.grafico),
+    el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+      el('thead', {}, el('tr', {}, el('th', { text: 'Periodo' }), ...cols.map(([, t]) => el('th', { text: t, style: 'text-align: right' })))),
+      el('tbody', {}, ...iva.meses.map((m) => filaIva(m.periodo, m, false, cols)), filaIva('Total', iva.total, true, cols))))];
+  if (todas && iva.sociedades.length > 1) {
+    partes.push(el('h3', { text: 'Por sociedad' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+      el('thead', {}, el('tr', {}, ...['Sociedad', 'Devengado', 'Deducible', 'Resultado'].map((h, i) => el('th', { text: h, style: i ? 'text-align: right' : '' })))),
+      el('tbody', {}, ...iva.sociedades.map((s) => el('tr', {}, el('td', { text: s.nombre }), el('td', { class: 'num', text: eur(s.devengado) }),
+        el('td', { class: 'num', text: eur(s.deducible) }), el('td', { class: 'num', style: 'font-weight: 500', text: eur(s.resultado) })))))));
+  }
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'IVA según el SII' }, ...partes);
+}
+
+// columnas finas por mes (o trimestre o año): devengado y deducible; detalle al pasar el ratón o con el teclado
+function graficoIva(g) {
+  const W = 960, H = 248, IZQ = 72, DER = 8, ARR = 12, ABAJO = 32;
+  const pts = g.puntos, caja = el('div', { class: 'grafico' });
+  if (!pts.length) return caja;
+  const vals = pts.flatMap((p) => [p.devengado, p.deducible]);
+  let max = Math.max(0, ...vals), min = Math.min(0, ...vals);
+  const paso = pasoBonito((max - min) / 4 || 1);
+  max = Math.ceil(max / paso) * paso; min = Math.floor(min / paso) * paso;
+  if (max === min) max = min + paso;
+  const alto = H - ARR - ABAJO, ancho = W - IZQ - DER, banda = ancho / pts.length;
+  const y = (v) => ARR + (max - v) / (max - min) * alto;
+  const grueso = Math.max(4, Math.min(24, (banda - 16) / 2));
+  const s = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'svg-grafico', role: 'group', 'aria-label': 'Devengado y deducible por ' + g.unidad });
+  for (let v = min; v <= max + paso / 2; v += paso) {
+    s.append(svgEl('line', { x1: IZQ, x2: W - DER, y1: y(v), y2: y(v), class: Math.abs(v) < paso / 1e6 ? 'eje' : 'rejilla' }));
+    s.append(svgTexto(IZQ - 10, y(v) + 4, compacto.format(Math.abs(v) < paso / 1e6 ? 0 : v), 'end', 'tick'));
+  }
+  const info = el('div', { class: 'info-grafico', 'aria-hidden': 'true' });
+  const ocultar = () => info.classList.remove('visible');
+  pts.forEach((p, i) => {
+    const x0 = IZQ + i * banda + banda / 2;
+    const grupo = svgEl('g', { class: 'grupo-barras', tabindex: '0',
+      'aria-label': p.etiqueta + ': devengado ' + eur(p.devengado) + ', deducible ' + eur(p.deducible) + ', resultado ' + eur(p.resultado) });
+    grupo.append(svgEl('rect', { x: IZQ + i * banda, y: ARR, width: banda, height: alto + ABAJO - 4, class: 'zona' }),
+      columna(x0 - grueso - 1, grueso, y(p.devengado), y(0), 'b-devengado'), columna(x0 + 1, grueso, y(p.deducible), y(0), 'b-deducible'),
+      svgTexto(x0, H - 10, p.etiqueta, 'middle', 'eje-x'));
+    const mostrar = () => {
+      const fila = (clase, valor, texto) => el('div', { class: 'info-fila' }, clase ? el('i', { class: 'clave-linea ' + clase }) : null,
+        el('strong', { text: eur(valor) }), el('span', { text: texto }));
+      info.replaceChildren(el('div', { class: 'info-titulo m', text: p.periodo }), fila('b-devengado', p.devengado, 'Devengado'),
+        fila('b-deducible', p.deducible, 'Deducible'), fila(null, p.resultado, 'Resultado'));
+      const px = caja.clientWidth * x0 / W;
+      info.style.left = Math.max(0, Math.min(caja.clientWidth - 220, px + 16)) + 'px';
+      info.classList.add('visible');
+    };
+    grupo.addEventListener('pointerenter', mostrar); grupo.addEventListener('focus', mostrar);
+    grupo.addEventListener('pointerleave', ocultar); grupo.addEventListener('blur', ocultar);
+    s.append(grupo);
+  });
+  caja.append(s, info);
+  return caja;
+}
+
+// ---- plazos de envío
+function tarjetaPlazos(r, todas) {
+  const p = r.plazos;
+  const partes = (x) => [[x.en_plazo, 'En plazo', 'p-ok'], [x.fuera, 'Fuera de plazo', 'p-mal'], [x.sin_fecha, 'Sin fecha de registro', 'p-espera']];
+  const libro = (titulo, x) => el('div', { class: 'pila-8' },
+    el('div', { class: 'cab-tarjeta' }, el('strong', { text: titulo }), el('span', { class: 'm', text: pct(x.pct_en_plazo) + ' en plazo' })),
+    segmentos(partes(x)), listaPartes(partes(x).filter(([n], i) => n || i < 2)),
+    x.fuera ? el('div', { class: 'nota', text: 'Importe de las de fuera de plazo: ' + eur(x.importe_fuera) }) : null);
+  const bloques = [el('h2', { text: 'Plazos de envío' }),
+    el('p', { class: 'nota', text: 'Emitidas: 4 días hábiles desde la expedición. Recibidas: 4 desde el registro contable y antes del día 16 del mes siguiente. En 2017 eran 8 días.' }),
+    el('div', { class: 'dos-col' }, libro('Emitidas', p.emitidas), libro('Recibidas', p.recibidas))];
+  if (todas && p.sociedades.length > 1) {
+    bloques.push(el('h3', { text: 'Por sociedad' }), el('div', { class: 'lista-soc' }, ...p.sociedades.map((s) => el('div', { class: 'fila-soc' },
+      el('span', { class: 'rank-nombre', text: s.nombre }), segmentos([[s.facturas - s.fuera, 'En plazo', 'p-ok'], [s.fuera, 'Fuera de plazo', 'p-mal']]),
+      el('span', { class: 'm cifra-parte', text: pct(s.pct_en_plazo) }), el('span', { class: 'nota', text: ent(s.fuera) + ' fuera' })))));
+  }
+  if (p.meses.length > 1 && p.meses.some((m) => m.emitidas[1] || m.recibidas[1])) {
+    const celda = (n, total) => el('td', { class: 'num', style: n ? '' : 'color: var(--texto-3)', text: n ? ent(n) + ' de ' + ent(total) : '–' });
+    bloques.push(el('h3', { text: 'Fuera de plazo por mes' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+      el('thead', {}, el('tr', {}, ...['Periodo', 'Emitidas', 'Recibidas'].map((h, i) => el('th', { text: h, style: i ? 'text-align: right' : '' })))),
+      el('tbody', {}, ...p.meses.map((m) => el('tr', {}, el('td', { class: 'm', text: m.periodo }), celda(m.emitidas[1], m.emitidas[0]),
+        celda(m.recibidas[1], m.recibidas[0])))))));
+  }
+  if (p.sancion.trimestres.length) {
+    bloques.push(el('h3', { text: 'Posible sanción por retraso: ' + eur(p.sancion.total) }),
+      el('p', { class: 'nota', text: 'Art. 200.3 de la Ley General Tributaria: un 0,5 % del importe de cada factura llevada tarde al SII, con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad. Es orientativa: sin reducciones ni lo que Hacienda pueda considerar.' }),
+      el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+        el('thead', {}, el('tr', {}, ...['Sociedad', 'Trimestres con retraso', 'Facturas', 'Importe', 'Sanción'].map((h, i) => el('th', { text: h, style: i > 1 ? 'text-align: right' : '' })))),
+        el('tbody', {}, ...p.sancion.sociedades.map((t) => el('tr', {}, el('td', { text: t.sociedad }),
+          el('td', { class: 'm', style: 'color: var(--texto-2)', text: t.trimestres.join(' · ') }),
+          el('td', { class: 'num', text: ent(t.facturas) }), el('td', { class: 'num', text: eur(t.importe) }),
+          el('td', { class: 'num', style: 'font-weight: 500', text: eur(t.sancion) })))))));
+  }
+  if (p.peores.length) {
+    bloques.push(el('h3', { text: 'Las que más tarde llegaron al SII' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+      el('thead', {}, el('tr', {}, ...['Factura', 'Contraparte', ...(todas ? ['Sociedad'] : []), 'Fecha', 'En el SII', 'Días hábiles', 'Total'].map((h) =>
+        el('th', { text: h, style: h === 'Días hábiles' || h === 'Total' ? 'text-align: right' : '' })))),
+      el('tbody', {}, ...p.peores.map((x) => el('tr', {},
+        el('td', {}, el('div', { class: 'm', text: x.num }), el('div', { class: 'nota', text: x.libro })),
+        el('td', { text: x.nombre }), ...(todas ? [el('td', { style: 'color: var(--texto-2)', text: x.sociedad })] : []),
+        el('td', { class: 'm', style: 'color: var(--texto-2)', text: x.fecha }), el('td', { class: 'm', text: x.presentacion }),
+        el('td', { class: 'num', title: x.motivo, text: x.dias === null ? 'tras el día 15' : ent(x.dias) }),
+        el('td', { class: 'num', text: eur(x.total) })))))));
+  }
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Plazos de envío' }, ...bloques);
+}
+
+// ---- clientes y proveedores: barras ordenadas, de un solo color
+function tarjetaRanking(titulo, rk) {
+  const max = Math.max(0, ...rk.filas.map((x) => x.base));
+  const filas = rk.filas.map((x) => el('div', { class: 'rank', title: (x.pct !== null ? pct(x.pct) + ' de la base · ' : '') + ent(x.facturas) + ' facturas' },
+    el('div', { class: 'rank-nombre' }, el('span', { class: 'corta', text: x.nombre }), x.grupo ? el('span', { class: 'chip', text: 'grupo' }) : null),
+    el('div', { class: 'rank-barra' }, el('i', { style: 'width: ' + (max > 0 && x.base > 0 ? Math.max(1, x.base / max * 100) : 0) + '%' })),
+    el('div', { class: 'rank-cifra m', text: eur(x.base) })));
+  return el('section', { class: 'tarjeta pila', 'aria-label': titulo }, el('div', {}, el('h2', { text: titulo }),
+    el('div', { class: 'nota', text: ent(rk.contrapartes) + ' en total · base ' + eur(rk.total) + ' · por base imponible' })),
+    filas.length ? el('div', { class: 'lista-rank' }, ...filas) : el('div', { class: 'nota', text: 'Ninguna factura.' }));
+}
+
+// ---- estado en la AEAT y cuadre
+const CLASE_ESTADO = { correcta: 'p-ok', aceptadaconerrores: 'p-aviso', anulada: 'p-gris', otras: 'p-espera' };
+const CLASE_CUADRE = { 'Contrastada': 'p-ok', 'Parcialmente contrastada': 'p-aviso', 'No contrastada': 'p-mal',
+  'En proceso de contraste': 'p-curso', 'No contrastable': 'p-gris', 'Sin dato': 'p-espera' };
+function tarjetaEstado(r) {
+  const est = r.estado;
+  const bloque = (titulo, partes) => el('div', { class: 'pila-8' }, el('strong', { text: titulo }), segmentos(partes), listaPartes(partes));
+  const estados = (xs) => xs.map((x) => [x.facturas, x.estado, CLASE_ESTADO[x.clave] || 'p-espera']);
+  const cuadres = (xs) => xs.map((x) => [x.facturas, x.cuadre, CLASE_CUADRE[x.cuadre] || 'p-espera']);
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Estado en la AEAT y cuadre' }, el('h2', { text: 'Estado en la AEAT y cuadre' }),
+    el('p', { class: 'nota', text: 'El cuadre lo hace la AEAT: «contrastada» quiere decir que el cliente o el proveedor también la ha declarado igual en el SII.' }),
+    el('div', { class: 'dos-col' }, bloque('Emitidas', estados(est.emitidas)), bloque('Recibidas', estados(est.recibidas))),
+    el('div', { class: 'dos-col' }, bloque('Emitidas · cuadre con los clientes', cuadres(est.cuadre.emitidas)),
+      bloque('Recibidas · cuadre con los proveedores', cuadres(est.cuadre.recibidas))));
 }
 
 // ------------------------------------------------------------------ cruce intragrupo

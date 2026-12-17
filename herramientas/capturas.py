@@ -46,7 +46,7 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'intragrupo', 'sociedades', 'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, y el
 # que descargaba antes cuando otro ha tomado el relevo
 EXTRAS = ['descargando', 'relevo']
@@ -56,6 +56,16 @@ MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(
 ANIO = CERRADO.year
 rnd = random.Random(2026)
 otro = random.Random(17)  # lo de los libros de IVA va aparte: así las demás pantallas no cambian
+plazos = random.Random(29)  # y lo de los plazos y el cuadre, para las estadísticas, también
+CUADRE_EMI = [(0.70, 'Contrastada'), (0.88, 'No contrastable'), (0.96, 'No contrastada'), (0.99, 'Parcialmente contrastada'),
+              (1.0, 'En proceso de contraste')]
+CUADRE_REC = [(0.74, 'Contrastada'), (0.86, 'No contrastable'), (0.95, 'No contrastada'), (0.99, 'Parcialmente contrastada'),
+              (1.0, 'En proceso de contraste')]
+
+
+def cuadre(tabla):
+    x = plazos.random()
+    return next(t for p, t in tabla if x < p)
 
 
 def cif(letra, siete):
@@ -138,22 +148,29 @@ def datos():
             total = round(base + cuota, 2)
         else:
             base, cuota, total = importe(base_tipica)
+        pres = fexp + timedelta(days=rnd.randint(1, 3))
+        if plazos.random() < 0.006:  # alguna, tarde al SII
+            pres += timedelta(days=plazos.randint(5, 12))
         emi.append(fila(CAB_EMI, ID='E%d' % len(emi), Sociedad=nom, NIF_Titular=nif, Ejercicio=ANIO, Periodo='%02d' % mes,
                         Num_Factura=num, Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=fexp.isoformat(),
-                        Fecha_Presentacion=(fexp + timedelta(days=rnd.randint(1, 3))).isoformat(),
-                        Contraparte_ID=cliente_nif, Contraparte_Nombre=cliente, Tipo_Factura='F1', Base_Total=base,
-                        Cuota_Repercutida=cuota, Total_Factura=total, Estado=estado))
+                        Fecha_Presentacion=pres.isoformat(), Contraparte_ID=cliente_nif, Contraparte_Nombre=cliente,
+                        Tipo_Factura='F1', Base_Total=base, Cuota_Repercutida=cuota, Total_Factura=total, Estado=estado,
+                        Estado_Cuadre=cuadre(CUADRE_EMI)))
         cuenta[nif] = cuenta.get(nif, 0) + 1
         al_libro(nif, 'E', num, fexp, (cliente, cliente_nif), base, cuota)
         return num, fexp, base, cuota, total
 
     def recibir(i, prov, prov_nif, mes, num, fexp, base, cuota, total, estado='Correcta', libro=True):
         nom, nif, _ = GRUPO[i]
+        freg = fexp + timedelta(days=plazos.randint(0, 2))  # registro contable
+        pres = freg + timedelta(days=rnd.randint(2, 4))
+        if plazos.random() < 0.01:  # alguna, tarde al SII (y alguna, después del día 15 del mes siguiente)
+            pres += timedelta(days=plazos.randint(5, 25))
         rec.append(fila(CAB_REC, ID='R%d' % len(rec), Sociedad=nom, NIF_Titular=nif, Ejercicio=ANIO, Periodo='%02d' % mes,
                         Num_Factura=num, Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=fexp.isoformat(),
-                        Fecha_Presentacion=(fexp + timedelta(days=rnd.randint(2, 4))).isoformat(),
+                        Fecha_Registro_Contable=freg.isoformat(), Fecha_Presentacion=pres.isoformat(),
                         Contraparte_ID=prov_nif, Contraparte_Nombre=prov, Tipo_Factura='F1', ISP='N', Base_Total=base,
-                        Cuota_Soportada=cuota, Total_Factura=total, Estado=estado))
+                        Cuota_Soportada=cuota, Total_Factura=total, Estado=estado, Estado_Cuadre=cuadre(CUADRE_REC)))
         cuenta[nif] = cuenta.get(nif, 0) + 1
         if libro:
             al_libro(nif, 'R', num, fexp, (prov, prov_nif), base, cuota, fcont=fexp + timedelta(days=otro.randint(0, 3)))
@@ -348,6 +365,7 @@ def grabar(cfg):
     grabado = {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
                'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
                                        'hasta': o['hasta'], 'busca': ''}, 500),
+               'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
                'intragrupo': a.intragrupo(*intra), 'intra': intra, 'eventos': eventos()}
     # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
     propia = os.environ['SII_CONFIG']
@@ -393,6 +411,7 @@ window.pywebview = { api: {
   inicio: () => copia(INICIO), actualizacion: () => copia({ hay: false }),
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
+  estadisticas: () => copia(DEMO.estadisticas),
   sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
   descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
   config_actual: () => copia({ configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
