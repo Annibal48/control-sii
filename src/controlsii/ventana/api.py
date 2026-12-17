@@ -329,6 +329,7 @@ class Api:
         self._cerrada = False
         self._puente = None
         self._descargando = False
+        self._nueva = None  # versión nueva encontrada en GitHub (para actualizar)
 
     # ---- avisos a la ventana
     def _js(self, funcion, datos):
@@ -344,6 +345,38 @@ class Api:
         if self._puente is not None:
             self._puente.cancelado = True
         return True
+
+    def _cerrar(self):
+        """Cierra la ventana desde Python (para que el instalador pueda sustituir el programa)."""
+        self._cerrada = True
+        if self._puente is not None:
+            self._puente.cancelado = True
+        if self._ventana is not None:
+            self._ventana.destroy()
+
+    # ---- actualizaciones
+    def actualizacion(self):
+        """Si hay una versión nueva en GitHub: cuál y qué trae (como el aviso de la consola al abrir)."""
+        from controlsii import actualizar as ACT
+        u = ACT.hay_nueva(timeout=3)
+        if not u:
+            return {'hay': False}
+        self._nueva = u
+        notas = [l.strip().lstrip('-* ').replace('**', '') for l in u[1].splitlines() if l.strip().startswith(('-', '*'))]
+        return {'hay': True, 'version': u[0], 'actual': __version__, 'notas': notas[:6]}
+
+    def actualizar(self):
+        """Abre el instalador de la versión enseñada y cierra la ventana; el instalador la vuelve a abrir al terminar."""
+        from controlsii import actualizar as ACT
+        if self._descargando:
+            return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
+        if self._puente is not None:
+            return {'ok': False, 'mensaje': 'Termina o cancela lo que tienes abierto antes de actualizar.'}
+        if not self._nueva:
+            return {'ok': False, 'mensaje': 'No hay ninguna versión nueva.'}
+        ACT.instalar(self._nueva[0], self._nueva[2])
+        threading.Timer(1.5, self._cerrar).start()
+        return {'ok': True}
 
     # ---- datos
     def inicio(self):

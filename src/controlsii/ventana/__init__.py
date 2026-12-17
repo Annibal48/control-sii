@@ -1,15 +1,36 @@
 """Ventana de escritorio de Control SII (pywebview, con el motor de Edge que trae Windows).
 
-Es la misma lógica que la consola con otra pantalla: el HTML de web/ y la API de api.py. Se abre con
-«control-sii ventana»; la pantalla de consola sigue siendo la de siempre mientras la ventana se completa.
+Es la misma lógica que la consola con otra pantalla: el HTML de web/ y la API de api.py. Se abre con el acceso
+directo «Control SII» (el lanzador control-sii-ventana, sin consola) o con «control-sii ventana».
 """
 import os
+import sys
 from pathlib import Path
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
+MAX_REGISTRO = 1_000_000  # bytes del registro de la ventana antes de empezarlo de nuevo
+
+
+def _sin_consola():
+    """Abierta con el lanzador sin consola, Python no tiene dónde escribir (sys.stdout es None) y cualquier mensaje
+    suelto haría fallar lo que lo escribe. Lo normal se tira; los errores van al registro ventana.log, que «Enviar un
+    problema» puede adjuntar."""
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, 'w', encoding='utf-8')
+    if sys.stderr is None:
+        try:
+            from controlsii import problema
+            d = problema.carpeta_logs()
+            os.makedirs(d, exist_ok=True)
+            ruta = os.path.join(d, 'ventana.log')
+            modo = 'w' if os.path.isfile(ruta) and os.path.getsize(ruta) > MAX_REGISTRO else 'a'
+            sys.stderr = open(ruta, modo, encoding='utf-8', buffering=1)
+        except OSError:
+            sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
 
 def ejecutar():
+    _sin_consola()
     try:
         import webview
     except ImportError:

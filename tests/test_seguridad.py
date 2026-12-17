@@ -302,8 +302,8 @@ def test_el_instalador_abre_la_version_nueva_al_actualizar():
     """Desde el programa (CONTROLSII_SIN_ASISTENTE) y si ya estaba instalado, abre la versión nueva y lo indica."""
     ps1 = open(os.path.join(RAIZ, 'instalar.ps1'), encoding='utf-8').read()
     paso = ps1[ps1.index('if ($env:CONTROLSII_SIN_ASISTENTE) {'):ps1.index('# 6. asistente')]
-    assert 'if ($habia)' in paso and 'Start-Process -FilePath $exe' in paso and "$env:CONTROLSII_ABIERTO = '1'" in paso
-    assert ps1.index('Control SII actualizado') < ps1.index('Start-Process -FilePath $exe')  # solo tras instalar bien
+    assert 'if ($habia)' in paso and 'Start-Process -FilePath $abrir' in paso and "$env:CONTROLSII_ABIERTO = '1'" in paso
+    assert ps1.index('Control SII actualizado') < ps1.index('Start-Process -FilePath $abrir')  # solo tras instalar bien
 
 
 # ------------------------------------------------------------------ guardar la configuración y quitar la tarea

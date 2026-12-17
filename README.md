@@ -53,36 +53,25 @@ irm https://github.com/alvarovillasclaras/control-sii/releases/latest/download/i
 
 ## Uso
 
-Haz doble clic en **Control SII**, en el escritorio:
+Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal de Windows, con el menú a la izquierda:
 
-```
- Control SII                   │ Control SII ──────────────────────────────
- versión 0.2.17 · solo consulta│   Libros del SII de tus sociedades
-                               │
- Trabajo                       │   Carpeta              C:\Users\…\Control SII
-   Inicio                      │   Sociedades           4 · desde 07/2017
-   Descargar de Hacienda       │   Descarga automática  solo cuando la lances tú
-   Comparar con mi contabilidad│   Última descarga      16/12/2026 · 4 correctas
- Consultar                     │
-   Sociedades y certificados   │
-   Abrir la carpeta            │
- Ajustes                       │
-   Descarga automática         │
-   Volver a configurar         │
-   Ayuda                       │
-   Salir                       │
- ↑ ↓ Moverse  Intro Abrir  q Salir  F1 Ayuda  F5 Refrescar
-```
+| Pantalla | Qué hace |
+|---|---|
+| **Inicio** | una tira de 12 meses por sociedad con lo que ya tienes descargado, la última descarga y la descarga automática |
+| **Descargar de Hacienda** | descarga lo pendiente; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas y el tiempo |
+| **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
+| **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
+| **Datos descargados** | las facturas del SII con filtros y buscador; «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
+| **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
+| **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso |
 
-Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón: al pasar por cada opción ves a la derecha qué hace y cómo está ahora (por ejemplo, cada cuánto se descarga sola). Las opciones que hacen preguntas (comparar, descarga automática y configurar) también se contestan ahí: cada pregunta sale con su respuesta propuesta ya puesta, en un campo, con botones Sí / No o como una lista para elegir o marcar. Intro acepta y Esc cancela. Si prefieres el menú de texto de antes: `control-sii --clasico`.
+Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela. Al abrirse, mira si hay una versión nueva: si la hay, la ofrece arriba y, al actualizar, la ventana se cierra y se vuelve a abrir sola con la versión nueva. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador.
 
-Al abrirse, mira si hay una versión nueva y te ofrece instalarla, y te enseña cómo fue la última descarga. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador (también con `control-sii ayuda`).
-
-Mientras descarga ves, en su sitio, una barra con el total y otra con la sociedad en curso (qué mes está pidiendo), y una línea por cada sociedad terminada. Al acabar aparece debajo el resultado. El detalle técnico, mes a mes, queda en el fichero de log.
+¿Prefieres el teclado? `control-sii` en PowerShell abre la pantalla de consola de siempre (también en el menú Inicio, «Control SII (consola)»), y `control-sii --clasico` el menú de texto.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 
-Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se han descargado, si alguna sociedad se ha quedado sin certificado y, si comparas con tu contabilidad, las facturas fuera de plazo o con importe distinto. Pulsándolo se abre el informe. En «Cambiar la descarga automática» puedes elegir que avise siempre, solo si hay algo que revisar, o nunca.
+Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se han descargado, si alguna sociedad se ha quedado sin certificado y, si comparas con tu contabilidad, las facturas fuera de plazo o con importe distinto. Pulsándolo se abre el informe. En «Descarga automática» puedes elegir que avise siempre, solo si hay algo que revisar, o nunca.
 
 ### Qué se descarga
 
@@ -176,6 +165,7 @@ También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--
 
 - Python (gestionado con [uv](https://docs.astral.sh/uv/)), instalado en el perfil del usuario con `uv tool install`.
 - Configuración en `%APPDATA%\ControlSII\config.json`. Se puede usar otra con la variable `SII_CONFIG`.
+- **Ventana**: `src/controlsii/ventana/` ([pywebview](https://pywebview.flowrl.com/) con el motor de Edge que trae Windows; HTML, CSS y JavaScript sin dependencias en `web/`). Es la misma lógica que la consola: la pantalla llama a Python directamente (`api.py`, sin abrir puertos) y las opciones con preguntas reutilizan los mismos flujos con un puente que convierte cada pregunta en un formulario. El acceso directo usa el lanzador `control-sii-ventana` (sin consola); los errores quedan en `%APPDATA%\ControlSII\logs\ventana.log`.
 - La conexión con la AEAT se hace con .NET (`src/controlsii/motor/descargar.ps1`), porque Python no puede usar certificados de Windows con clave no exportable: tarjetas, tokens o gestores centralizados.
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.

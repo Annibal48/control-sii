@@ -17,6 +17,9 @@ dependencies = [
 [project.scripts]
 control-sii = "controlsii.cli:main"
 
+[project.gui-scripts]
+control-sii-ventana = "controlsii.ventana:ejecutar"  # la ventana, sin consola detrás (el acceso directo)
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

@@ -137,13 +137,19 @@ function Install-ControlSII {
   & $uv tool install --python $PythonVersion --force --quiet @fijar $o.Origen
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { Stop-Instalacion 'No se ha podido instalar Control SII.' }
   & $uv tool update-shell *> $null
+  # la ventana (sin consola detras); si una version antigua no la trae, la consola
+  $ventana = Join-Path (& $uv tool dir --bin) 'control-sii-ventana.exe'
+  $abrir = if (Test-Path $ventana) { $ventana } else { $exe }
   $ver = (& $exe --version) -join ' '
   Write-Ok $(if ($habia) { "Control SII actualizado ($ver)" } else { "Control SII instalado ($ver)" })
 
   # 4. accesos directos
   try {
-    New-AccesoDirecto (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Control SII.lnk') $exe
-    New-AccesoDirecto (Join-Path ([Environment]::GetFolderPath('Programs')) 'Control SII.lnk') $exe
+    New-AccesoDirecto (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Control SII.lnk') $abrir
+    New-AccesoDirecto (Join-Path ([Environment]::GetFolderPath('Programs')) 'Control SII.lnk') $abrir
+    if ($abrir -ne $exe) {
+      New-AccesoDirecto (Join-Path ([Environment]::GetFolderPath('Programs')) 'Control SII (consola).lnk') $exe
+    }
     Write-Ok 'Acceso directo "Control SII" en el escritorio y en el menu Inicio'
   } catch {
     Write-Mal "No he podido crear el acceso directo: $($_.Exception.Message)"
@@ -155,7 +161,7 @@ function Install-ControlSII {
   if ($env:CONTROLSII_SIN_ASISTENTE) {
     if ($habia) {
       Write-Nota 'Abriendo la version nueva...'
-      Start-Process -FilePath $exe -WorkingDirectory $env:USERPROFILE
+      Start-Process -FilePath $abrir -WorkingDirectory $env:USERPROFILE
       $env:CONTROLSII_ABIERTO = '1'
     }
     return
@@ -166,6 +172,9 @@ function Install-ControlSII {
   if ($habia -and (Test-Path "$env:APPDATA\ControlSII\config.json")) {
     Write-Ok 'Ya estaba configurado: se mantiene tu configuracion.'
     Write-Nota 'Para cambiarla, abre "Control SII" y elige "Volver a configurar".'
+  } elseif ($abrir -ne $exe) {
+    Write-Nota 'Se abre Control SII: configuralo en la ventana (2 minutos).'
+    Start-Process -FilePath $abrir -WorkingDirectory $env:USERPROFILE
   } else {
     Write-Nota 'Ahora vamos a configurarlo (2 minutos).'
     Start-Sleep -Seconds 1

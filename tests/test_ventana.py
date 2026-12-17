@@ -428,3 +428,88 @@ def test_una_carpeta_con_descargas_trae_sus_sociedades(tmp_path, monkeypatch, si
     assert [(x['nif'], x['origen'], x['carpeta'], x['marcada']) for x in k['sociedades']] == [
         ('B00000001', 'carpeta', '1', True), ('B00000002', 'carpeta', '2', True)]
     assert all(x['cert']['estado'] == 'sin' for x in k['sociedades'])
+
+
+# ------------------------------------------------------------------ fase 4: lanzador, instalador y actualizaciones
+def test_el_paquete_trae_el_lanzador_de_la_ventana():
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    texto = open(os.path.join(raiz, 'pyproject.toml'), encoding='utf-8').read()  # sin tomllib: también Python 3.10
+    gui = texto[texto.index('[project.gui-scripts]'):]
+    assert re.search(r'^control-sii-ventana = "controlsii\.ventana:ejecutar"', gui, re.M)
+    assert re.search(r'^control-sii = "controlsii\.cli:main"', texto, re.M)  # la consola sigue
+
+
+def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
+    """Con el lanzador sin consola sys.stdout y sys.stderr son None: se redirigen antes de nada."""
+    import sys
+    import types
+    import controlsii.ventana as V
+    from controlsii import problema
+    creadas = []
+
+    class Evento:  # como el de pywebview: se le añaden manejadores con +=
+        def __init__(self):
+            self.manejadores = []
+
+        def __iadd__(self, f):
+            self.manejadores.append(f)
+            return self
+
+    class Eventos:
+        def __init__(self):
+            self.closing = Evento()
+
+    class Ventana:
+        def __init__(self, titulo, **k):
+            self.titulo, self.k, self.events = titulo, k, Eventos()
+            creadas.append(self)
+    falso = types.SimpleNamespace(create_window=lambda titulo, **k: Ventana(titulo, **k), start=lambda **k: None)
+    monkeypatch.setitem(sys.modules, 'webview', falso)
+    monkeypatch.setattr(problema, 'carpeta_logs', lambda cfg=None: str(tmp_path / 'logs'))
+    monkeypatch.setattr(sys, 'stdout', None)
+    monkeypatch.setattr(sys, 'stderr', None)
+    try:
+        assert V.ejecutar() == 0
+        assert sys.stdout is not None and sys.stderr is not None
+        print('esto no rompe nada')
+        sys.stderr.write('un error va al registro\n')
+        sys.stderr.flush()
+    finally:
+        for f in (sys.stdout, sys.stderr):
+            f.close()
+    assert 'un error va al registro' in open(tmp_path / 'logs' / 'ventana.log', encoding='utf-8').read()
+    v = creadas[0]
+    assert v.titulo == 'Control SII' and v.k['url'].startswith('file:///') and v.k['url'].endswith('/web/index.html')
+    assert isinstance(v.k['js_api'], A.Api) and v.k['js_api']._ventana is v
+    assert v.events.closing.manejadores == [v.k['js_api']._cerrando]
+
+
+def test_actualizar_desde_la_ventana(monkeypatch):
+    from controlsii import actualizar as ACT
+    a = _api()
+    monkeypatch.setattr(ACT, 'hay_nueva', lambda timeout=2.0: None)
+    assert a.actualizacion() == {'hay': False}
+    assert a.actualizar()['ok'] is False
+    nueva = ('9.9.9', '- **Novedad:** algo útil\n- Otra cosa\nTexto suelto', 'https://github.com/x/y/releases/download/v9.9.9/instalar.ps1')
+    monkeypatch.setattr(ACT, 'hay_nueva', lambda timeout=2.0: nueva)
+    r = a.actualizacion()
+    assert r['hay'] and r['version'] == '9.9.9' and r['notas'] == ['Novedad: algo útil', 'Otra cosa']
+    lanzadas, cerradas = [], []
+    monkeypatch.setattr(ACT, 'instalar', lambda version=None, instalador=None: lanzadas.append((version, instalador)))
+    a._ventana.destroy = lambda: cerradas.append(1)
+    a._descargando = True
+    assert a.actualizar()['ok'] is False and lanzadas == []  # con una descarga en marcha, no
+    a._descargando = False
+    assert a.actualizar() == {'ok': True} and lanzadas == [('9.9.9', nueva[2])]
+    _esperar(lambda: cerradas)  # la ventana se cierra para que el instalador pueda sustituir el programa
+    assert a._cerrada
+
+
+def test_el_instalador_abre_la_ventana():
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ps1 = open(os.path.join(raiz, 'instalar.ps1'), encoding='utf-8').read()
+    assert "'control-sii-ventana.exe'" in ps1 and '$abrir = if (Test-Path $ventana) { $ventana } else { $exe }' in ps1
+    accesos = ps1[ps1.index('# 4. accesos directos'):ps1.index('# 5.')]
+    assert accesos.count("'Control SII.lnk') $abrir") == 2 and "'Control SII (consola).lnk') $exe" in accesos
+    asistente = ps1[ps1.index('# 6. asistente'):]
+    assert 'Start-Process -FilePath $abrir' in asistente and '& $exe configurar' in asistente  # la consola, de reserva

@@ -38,3 +38,5 @@ jobs:
           uv tool install --python 3.12 (Get-ChildItem dist\*.whl).FullName
           control-sii --version
           control-sii --help
+          $ventana = Join-Path (uv tool dir --bin) 'control-sii-ventana.exe'
+          if (-not (Test-Path $ventana)) { throw 'Falta el lanzador de la ventana (control-sii-ventana.exe)' }

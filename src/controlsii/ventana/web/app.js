@@ -92,6 +92,7 @@ const estado = {
   comp: null, compFiltro: 'todas',
   socs: null,
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
+  nueva: null, nuevaOculta: false,  // versión nueva en GitHub
 };
 
 // ------------------------------------------------------------------ avisos
@@ -157,8 +158,34 @@ function pintar() {
   const v = estado.vista;
   const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, comparar: vistaComparar,
     intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
+  if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (vistas[v]) c.append(cabecera(v), vistas[v]());
+}
+
+// ------------------------------------------------------------------ versión nueva
+async function buscarVersion() {
+  const r = await api().actualizacion();
+  if (r.hay) { estado.nueva = r; pintar(); }
+}
+
+function avisoVersion() {
+  const n = estado.nueva;
+  return el('section', { class: 'tarjeta pila aviso-version', 'aria-label': 'Versión nueva' },
+    el('div', { class: 'botones', style: 'justify-content: space-between' },
+      el('div', {}, el('strong', { text: 'Hay una versión nueva de Control SII: ' }), el('span', { class: 'm', text: n.version }),
+        el('span', { class: 'nota', text: ' · tienes la ' + n.actual })),
+      el('div', { class: 'botones' },
+        el('button', { class: 'btn', onclick: actualizarAhora }, 'Actualizar ahora'),
+        el('button', { class: 'btn2', onclick: () => { estado.nuevaOculta = true; pintar(); } }, 'Más tarde'))),
+    n.notas.length ? el('ul', { class: 'notas-version' }, ...n.notas.map((x) => el('li', { text: x }))) : null,
+    el('div', { class: 'nota', text: 'Se abre el instalador, esta ventana se cierra y Control SII se vuelve a abrir solo con la versión nueva. Tu configuración y tus datos no cambian.' }));
+}
+
+async function actualizarAhora() {
+  const r = await api().actualizar();
+  if (!r.ok) { cs.aviso(r.mensaje); return; }
+  cs.aviso('Abriendo el instalador…');
 }
 
 function cargando(texto) {
@@ -805,8 +832,13 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && estado.vista === 'flujo' && estado.flujo && !estado.flujo.fin) cancelar();
 });
 
-window.addEventListener('pywebviewready', () => {
+let arrancada = false;
+function arrancar() {
+  if (arrancada) return;
+  arrancada = true;
   pintar();
   cargarInicio();
-});
-if (window.pywebview && window.pywebview.api) { pintar(); cargarInicio(); }
+  buscarVersion();
+}
+window.addEventListener('pywebviewready', arrancar);
+if (window.pywebview && window.pywebview.api) arrancar();
