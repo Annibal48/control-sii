@@ -72,6 +72,65 @@ def cmd_cruzar(a):
     return comparar.ejecutar(cfg, programada=getattr(a, 'programada', False))
 
 
+def _eur(x):
+    return f'{x:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.') + ' €'
+
+
+def cmd_extraer(a):
+    """Excel con las facturas del SII de unos periodos (auditoría, inspección). Con --desde no pregunta nada."""
+    from controlsii import extraer as X
+    cfg = C.cargar()
+    if cfg is None:
+        ui.error('Control SII aún no está configurado. Ejecuta: control-sii configurar')
+        return 2
+    desde = getattr(a, 'desde', None)
+    if desde:
+        hasta = getattr(a, 'hasta', None) or desde
+        try:
+            d, h = X.limite(desde), X.limite(hasta, True)
+        except ValueError:
+            ui.error('No entiendo las fechas: usa un mes (2026/03), un día (15/03/2026) o un año (2026).')
+            return 2
+        nifs = [n.upper() for n in a.nif] if a.nif else None
+        conocidos = {s['nif'] for s in cfg['sociedades']}
+        if nifs and not set(nifs) <= conocidos:
+            ui.error('No está configurada: %s' % ', '.join(sorted(set(nifs) - conocidos)))
+            return 2
+        op = {'nifs': nifs, 'libros': a.libros, 'por': a.por, 'desde': d, 'hasta': h, 'texto_desde': desde,
+              'texto_hasta': hasta, 'contraparte': (a.contraparte or '').strip(), 'desglose': a.desglose}
+        if h < d:
+            ui.error('«Hasta» es anterior a «Desde».')
+            return 2
+    else:
+        op = X.preguntar(cfg)
+        if op is None:
+            return 0
+    ui.texto()
+    try:
+        ruta, res, avs = X.extraer(cfg, op, ruta=getattr(a, 'salida', None),
+                                   al_paso=ui.info)
+    except (X.SinDatos, ValueError) as e:
+        ui.error(str(e))
+        return 1
+    ui.texto()
+    if ruta is None:
+        ui.aviso('No hay ninguna factura con esos filtros.')
+        for x in avs:
+            ui.info(x)
+        return 0
+    ui.ok('Excel guardado: %d facturas' % sum(v['n'] for v in res.values()))
+    ui.campos([(lib.capitalize(), f'{v["n"]}  [grey62]· base {_eur(v["base"])} · IVA {_eur(v["cuota"])}[/]')
+               for lib, v in res.items()] + [('Fichero', ui.escape(ruta))])
+    if avs:
+        ui.texto()
+        ui.texto('[bold]Qué puede faltar[/] (también está en la hoja «Procedencia»):')
+        for x in avs:
+            ui.info('• ' + ui.escape(x))
+    if not desde and ui.si_no('¿Lo abro?', True):
+        X.abrir(ruta)
+    return 0
+
+
 def cmd_actualizar(a):
     from controlsii import actualizar
     ui.titulo('Buscar actualizaciones')
@@ -202,6 +261,7 @@ def menu(clasico=False):
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
         ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),
+        ('Excel por periodos (auditoría, inspección)', lambda: cmd_extraer(argparse.Namespace(desde=None))),
         ('Abrir la carpeta de Control SII', lambda: cmd_abrir(None)),
         ('Sociedades y certificados', lambda: cmd_certificados(None)),
         ('Cambiar la descarga automática', lambda: cmd_programar(None)),
@@ -209,7 +269,7 @@ def menu(clasico=False):
         ('Ayuda', lambda: cmd_ayuda(None)),
         ('Salir', None),
     ]
-    grupos = {0: 'Trabajo', 2: 'Consultar', 4: 'Ajustes', 6: ''}
+    grupos = {0: 'Trabajo', 2: 'Consultar', 5: 'Ajustes', 7: ''}
     while True:
         cmd_estado(None)
         ui.texto()
@@ -240,6 +300,16 @@ def main(argv=None):
     d.add_argument('--programada', action='store_true', help=argparse.SUPPRESS)
     x = sp.add_parser('cruzar', help='comparar el SII con los libros de IVA de la contabilidad')
     x.add_argument('--programada', action='store_true', help=argparse.SUPPRESS)
+    e = sp.add_parser('extraer', help='sacar un Excel con las facturas del SII de unos periodos (sin --desde, pregunta)')
+    e.add_argument('--desde', help='un mes (2026/01), un día (15/01/2026) o un año (2026)')
+    e.add_argument('--hasta', help='igual que --desde; si falta, el mismo')
+    e.add_argument('--por', choices=['periodo', 'expedicion', 'presentacion'], default='periodo',
+                   help='fecha por la que se filtra (por defecto, el periodo de liquidación)')
+    e.add_argument('--libros', choices=['ambos', 'emitidas', 'recibidas'], default='ambos')
+    e.add_argument('--nif', nargs='+', help='solo estas sociedades')
+    e.add_argument('--contraparte', help='solo un cliente o proveedor (NIF o parte del nombre)')
+    e.add_argument('--desglose', action='store_true', help='añadir el desglose por tipo de IVA')
+    e.add_argument('--salida', help='ruta del Excel (por defecto, en la carpeta de informes)')
     sp.add_parser('actualizar', help='buscar e instalar una versión nueva')
     sp.add_parser('certificados', help='sociedades y estado de sus certificados')
     sp.add_parser('programar', help='cambiar la descarga automática')
@@ -252,6 +322,7 @@ def main(argv=None):
         if not a.cmd:
             return sys.exit(menu(a.clasico))
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
+             'extraer': cmd_extraer,
              'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
              'ayuda': cmd_ayuda}[a.cmd]

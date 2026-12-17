@@ -40,6 +40,7 @@ MENU = [
     ('descargar', 'Descargar de Hacienda'),
     ('comparar', 'Comparar con mi contabilidad'),
     (None, 'Consultar'),
+    ('extraer', 'Excel por periodos'),
     ('sociedades', 'Sociedades y certificados'),
     ('carpeta', 'Abrir la carpeta'),
     (None, 'Ajustes'),
@@ -55,6 +56,7 @@ AVISOS = {'siempre': 'siempre', 'incidencias': 'solo si hay algo que revisar', '
 # opciones con preguntas: el mismo flujo que en la consola, contestado con formularios
 FLUJOS = {
     'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
+    'extraer': lambda: cli.cmd_extraer(argparse.Namespace(desde=None)),
     'programar': lambda: cli.cmd_programar(None),
     'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
 }
@@ -113,6 +115,20 @@ def _ficha(clave, cfg, descargando=False):
             ui.aviso('No hay ningún libro de IVA todavía: exporta el de tu contabilidad (Excel o CSV) a esa carpeta')
         ui.texto()
         ui.info('Intro para empezar. Con un formato nuevo te pregunta qué columna es cada dato. Esc cancela')
+    elif clave == 'extraer':
+        ui.titulo('Excel por periodos', 'Las facturas del SII que te pidan (una auditoría, una inspección), en un Excel')
+        ui.texto()
+        if cfg is None:
+            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            return
+        ui.texto('Eliges las sociedades, los libros, la fecha por la que filtrar (periodo de liquidación, fecha de '
+                 'expedición o de registro en el SII), desde y hasta, y si quieres un cliente o proveedor concreto.')
+        ui.texto()
+        ui.texto('El Excel lleva una hoja de procedencia: qué se pidió, de qué descarga sale y qué meses pueden faltar.')
+        ui.texto()
+        ui.campos([('Se guarda en', ruta(r.get('informes') or os.path.join(datos, C.SUB_INFORMES)))])
+        ui.texto()
+        ui.info('Intro para empezar. Usa lo ya descargado: no consulta a Hacienda. Esc cancela')
     elif clave == 'carpeta':
         ui.titulo('Abrir la carpeta', 'Donde Control SII deja todo lo que descarga y compara')
         ui.texto()

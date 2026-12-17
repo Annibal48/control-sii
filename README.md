@@ -99,6 +99,19 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 
 Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
 
+### Excel por periodos (auditoría, inspección)
+
+Cuando te piden las facturas de unas fechas concretas, elige **Excel por periodos** en el menú:
+
+1. Las sociedades (todas o algunas) y los libros (emitidas, recibidas o los dos).
+2. La fecha por la que filtrar: el **periodo de liquidación** (el ejercicio y mes con que se declaró en el SII; es la opción por defecto), la **fecha de expedición** o la **fecha de registro en el SII** (para revisar plazos).
+3. Desde y hasta: un mes (`2026/03`), un día (`15/03/2026`) o un año (`2026`).
+4. Si quieres, solo un cliente o proveedor (por su NIF o parte del nombre) y el desglose por tipo de IVA.
+
+El Excel queda en `3. Informes` con una hoja **Procedencia** (qué se pidió, de qué descarga salen los datos y qué puede faltar, por ejemplo meses aún sin cerrar), un **resumen** por sociedad y una hoja por libro con una fila por factura, filtros y totales. Usa lo ya descargado: no consulta a Hacienda.
+
+También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--por periodo|expedicion|presentacion] [--libros ambos|emitidas|recibidas] [--nif ...] [--contraparte ...] [--desglose]`.
+
 ### Dónde queda todo
 
 ```
@@ -148,6 +161,6 @@ Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si 
   - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
   - Los libros contables se leen con tope de tamaño, filas y columnas.
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
-- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | actualizar | certificados | programar | estado | abrir | desinstalar]`.
+- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | extraer --desde ... | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.
