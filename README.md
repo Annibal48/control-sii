@@ -44,7 +44,7 @@ Haz doble clic en **Control SII**, en el escritorio:
 
 ```
  Control SII                   │ Control SII ──────────────────────────────
- versión 0.2.15 · solo consulta│   Libros del SII de tus sociedades
+ versión 0.2.16 · solo consulta│   Libros del SII de tus sociedades
                                │
  Trabajo                       │   Carpeta              C:\Users\…\Control SII
    Inicio                      │   Sociedades           4 · desde 07/2017
