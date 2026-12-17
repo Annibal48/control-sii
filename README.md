@@ -44,7 +44,7 @@ Haz doble clic en **Control SII**, en el escritorio:
 
 ```
  Control SII                   │ Control SII ──────────────────────────────
- versión 0.2.10 · solo consulta│   Libros del SII de tus sociedades
+ versión 0.2.11 · solo consulta│   Libros del SII de tus sociedades
                                │
  Trabajo                       │   Carpeta              C:\Users\…\Control SII
    Inicio                      │   Sociedades           4 · desde 07/2017
@@ -58,10 +58,10 @@ Haz doble clic en **Control SII**, en el escritorio:
    Volver a configurar         │
    Ayuda                       │
    Salir                       │
- q Salir  F1 Ayuda  F5 Refrescar
+ ↑ ↓ Moverse  Intro Abrir  q Salir  F1 Ayuda  F5 Refrescar
 ```
 
-Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón. Las opciones que hacen preguntas (comparar, descarga automática y configurar) también se contestan ahí: cada pregunta sale con su respuesta propuesta ya puesta, en un campo, con botones Sí / No o como una lista para elegir o marcar. Intro acepta y Esc cancela. Si prefieres el menú de texto de antes: `control-sii --clasico`.
+Es una pantalla fija: el menú está siempre a la izquierda y lo que eliges aparece a la derecha, sin que el texto vaya bajando. Muévete con ↑ ↓ e Intro, o con el ratón: al pasar por cada opción ves a la derecha qué hace y cómo está ahora (por ejemplo, cada cuánto se descarga sola). Las opciones que hacen preguntas (comparar, descarga automática y configurar) también se contestan ahí: cada pregunta sale con su respuesta propuesta ya puesta, en un campo, con botones Sí / No o como una lista para elegir o marcar. Intro acepta y Esc cancela. Si prefieres el menú de texto de antes: `control-sii --clasico`.
 
 Al abrirse, mira si hay una versión nueva y te ofrece instalarla, y te enseña cómo fue la última descarga. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador (también con `control-sii ayuda`).
 

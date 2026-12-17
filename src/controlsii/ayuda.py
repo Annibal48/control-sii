@@ -47,7 +47,7 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Volver a configurar[/]            cambia carpetas o sociedades.
 [bold]Ayuda[/]                          esta pantalla.
 
-El menú está siempre a la izquierda. Muévete con ↑ ↓ y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
+El menú está siempre a la izquierda. Muévete con ↑ ↓ (a la derecha ves qué hace cada opción) y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
 Comparar, Descarga automática y Volver a configurar hacen preguntas, y se contestan aquí mismo:
   • un campo de texto: ya trae la respuesta propuesta; Intro la acepta o escribe otra.
   • Sí / No: Intro elige el botón marcado; también vale pulsar S o N.
@@ -95,7 +95,7 @@ Se programa en Windows (Programador de tareas) a la hora que elijas. El ordenado
 y con tu sesión iniciada; si estaba apagado, se hace al encenderlo.
 
 Al terminar, Windows te muestra un aviso con el resumen. Pulsándolo se abre el informe.
-Puedes elegir que avise siempre, solo si hay algo que revisar, o nunca (opción 5 del menú)."""),
+Puedes elegir que avise siempre, solo si hay algo que revisar, o nunca, en «Descarga automática»."""),
 
         ('Problemas frecuentes', """
 [bold]Sin certificado[/]: el certificado de esa sociedad no está en Windows o ha caducado. Si usas un gestor

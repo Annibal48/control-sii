@@ -6,6 +6,7 @@ descarga automática y comparar) son los mismos flujos que en la consola, corrie
 recoge lo que pintan y les contesta cada pregunta con un formulario (campo, botones Sí/No, lista o casillas).
 """
 import argparse
+import glob
 import io
 import os
 import queue
@@ -13,6 +14,7 @@ import time
 import webbrowser
 
 from rich.errors import MarkupError
+from rich.markup import escape
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -27,6 +29,8 @@ from controlsii import __version__
 from controlsii import cli
 from controlsii import config as C
 from controlsii import descarga as D
+from controlsii import libros as L
+from controlsii import programar as P
 from controlsii import ui
 
 # (id, texto); id None = título de grupo, '-' = separador
@@ -45,7 +49,8 @@ MENU = [
     ('-', ''),
     ('salir', 'Salir'),
 ]
-PANELES = {'inicio', 'descargar', 'sociedades', 'ayuda'}  # el resto son acciones
+PANELES = {'inicio', 'descargar', 'sociedades', 'ayuda'}  # el resto son acciones, con una ficha al pasar por ellas
+AVISOS = {'siempre': 'siempre', 'incidencias': 'solo si hay algo que revisar', 'nunca': 'nunca'}
 
 # opciones con preguntas: el mismo flujo que en la consola, contestado con formularios
 FLUJOS = {
@@ -76,6 +81,110 @@ def _marcado(s):
         return Text.from_markup(str(s))
     except MarkupError:
         return Text(str(s))
+
+
+def _ficha(clave, cfg, descargando=False):
+    """Lo que hace una opción del menú que no es un panel, con su estado actual: se ve a la derecha al pasar por
+    ella. Solo lee la configuración y la carpeta (nada lento: se pinta en cada movimiento del menú)."""
+    r = (cfg or {}).get('rutas') or {}
+    datos = (cfg or {}).get('carpeta_datos') or ''
+
+    def ruta(x):
+        return escape(x) if x else '[grey62](sin configurar)[/]'
+    if clave == 'comparar':
+        ui.titulo('Comparar con mi contabilidad', 'Cruza lo que Hacienda tiene en el SII con tu libro de IVA')
+        ui.texto()
+        if cfg is None:
+            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            return
+        libros = r.get('libros_contables') or ''
+        n = sum(len(L.ficheros_sociedad(os.path.join(libros, s['carpeta']))) for s in cfg['sociedades'])
+        n += len(L.ficheros_sociedad(libros)) if libros else 0
+        informes = r.get('informes') or os.path.join(datos, C.SUB_INFORMES)
+        hechos = sorted(glob.glob(os.path.join(glob.escape(informes), 'Cruce SII-contabilidad *.xlsx')))
+        ultimo = os.path.basename(hechos[-1])[23:33] if hechos else ''
+        ultimo = f'{ultimo[8:]}/{ultimo[5:7]}/{ultimo[:4]}' if len(ultimo) == 10 else 'ninguno todavía'
+        ui.campos([('Libros de IVA', ruta(libros) + f'  [grey62]· {n} fichero{"" if n == 1 else "s"}[/]'),
+                   ('Informes', ruta(informes)),
+                   ('Último informe', ultimo)])
+        ui.texto()
+        ui.texto('Te dice qué facturas no se han enviado al SII, cuáles van fuera de plazo y cuáles tienen otro importe.')
+        if not n:
+            ui.aviso('No hay ningún libro de IVA todavía: exporta el de tu contabilidad (Excel o CSV) a esa carpeta')
+        ui.texto()
+        ui.info('Intro para empezar. Con un formato nuevo te pregunta qué columna es cada dato. Esc cancela')
+    elif clave == 'carpeta':
+        ui.titulo('Abrir la carpeta', 'Donde Control SII deja todo lo que descarga y compara')
+        ui.texto()
+        ui.campos([('Carpeta', ruta(datos)),
+                   ('Descargas del SII', ruta(r.get('descargas_aeat'))),
+                   ('Libros contables', ruta(r.get('libros_contables'))),
+                   ('Informes', ruta(r.get('informes')))])
+        ui.texto()
+        if datos and os.path.isdir(datos):
+            ui.info('Intro la abre en el Explorador de Windows')
+        else:
+            ui.aviso('La carpeta aún no existe: configura Control SII primero')
+    elif clave == 'programar':
+        ui.titulo('Descarga automática', 'Que la descarga se haga sola, sin abrir el programa')
+        ui.texto()
+        if cfg is None:
+            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            return
+        ui.campos([('Ahora', P.describir(cfg.get('programacion'))),
+                   ('Aviso al terminar', AVISOS.get(cfg.get('aviso'), str(cfg.get('aviso'))))])
+        ui.texto()
+        ui.texto('Se programa en el Programador de tareas de Windows. El ordenador tiene que estar encendido y con '
+                 'tu sesión iniciada; si estaba apagado, se hace al encenderlo.')
+        ui.texto()
+        ui.info('Intro para cambiarla. Esc cancela sin tocar nada')
+    elif clave == 'configurar':
+        ui.titulo('Volver a configurar', 'Cambia la carpeta de datos o las sociedades')
+        ui.texto()
+        if cfg is None:
+            ui.aviso('Aún no está configurado')
+            ui.texto()
+            ui.info('Intro abre el asistente')
+            return
+        desde = cfg.get('desde') or ''
+        ui.campos([('Carpeta', ruta(datos)),
+                   ('Sociedades', f'{len(cfg["sociedades"])}  [grey62]· desde {desde[5:]}/{desde[:4]}[/]')])
+        ui.texto()
+        ui.texto('Repasa los pasos del asistente. Cada pregunta trae tu respuesta actual: Intro la mantiene.')
+        ui.texto()
+        ui.info('Intro para empezar. Esc cancela: lo que ya estuviera guardado se mantiene')
+    elif clave == 'salir':
+        ui.titulo('Salir', 'Cierra Control SII')
+        ui.texto()
+        ui.texto('No se queda nada funcionando. La descarga automática, si la tienes, sigue programada en Windows.')
+        ui.texto()
+        if descargando:
+            ui.aviso('Hay una descarga en marcha: espera a que termine para salir')
+        else:
+            ui.info('Intro o q para salir')
+
+
+class Panel(VerticalScroll):
+    """Panel de la derecha. Un clic en él no le da el foco: al volver a la ventana con un clic en el contenido, el
+    foco seguía en el panel y ↑ ↓ intentaban desplazarlo en vez de mover el menú. Se desplaza con la rueda, o con
+    Tab y las flechas."""
+    FOCUS_ON_CLICK = False
+
+
+class Lista(OptionList):
+    """Lista que enseña en la barra de abajo cómo moverse por ella."""
+    BINDINGS = [
+        Binding('down', 'cursor_down', 'Moverse', key_display='↑ ↓'),
+        Binding('up', 'cursor_up', 'Moverse', show=False),
+    ]
+
+
+class Menu(Lista):
+    BINDINGS = [Binding('enter', 'select', 'Abrir', key_display='Intro')]
+
+
+class Opciones(Lista):
+    BINDINGS = [Binding('enter', 'select', 'Elegir', key_display='Intro')]
 
 
 class Cancelado(BaseException):
@@ -241,7 +350,7 @@ class ControlSII(App):
     ENABLE_COMMAND_PALETTE = False
     CSS = """
     Screen { background: #121212; color: #d0d0d0; }
-    #menu { width: 34; height: 100%; background: #171717; border-right: vkey #2a2a2a; padding: 1 0; }
+    #menu { width: 36; height: 100%; background: #171717; border-right: vkey #2a2a2a; padding: 1 0; }
     #marca { padding: 0 2 1 2; color: #8fa9c4; text-style: bold; }
     #version { padding: 0 2 1 2; color: #6c6c6c; }
     #opciones { border: none; background: #171717; padding: 0 1; height: 1fr; }
@@ -289,6 +398,8 @@ class ControlSII(App):
     .r-cabecera { padding: 0 0 0 5; }
     """
     BINDINGS = [
+        Binding('down', 'mover(1)', 'Menú', key_display='↑ ↓'),
+        Binding('up', 'mover(-1)', 'Menú', show=False),
         Binding('q', 'salir', 'Salir'),
         Binding('ctrl+q', 'salir', 'Salir', show=False, priority=True),
         Binding('f1', 'ir("ayuda")', 'Ayuda'),
@@ -306,6 +417,7 @@ class ControlSII(App):
         self.actual = None
         self.lineas = []
         self.formulario = None  # Puente del formulario abierto
+        self._accion = 'comparar'  # la ficha que enseña el panel «accion»
 
     # ------------------------------------------------------------------ montaje
     def compose(self) -> ComposeResult:
@@ -313,10 +425,10 @@ class ControlSII(App):
             with Vertical(id='menu'):
                 yield Static('Control SII', id='marca')
                 yield Static(f'versión {__version__} · solo consulta', id='version')
-                yield OptionList(*self._opciones(), id='opciones')
+                yield Menu(*self._opciones(), id='opciones')
             with Vertical(id='contenido'):
                 with ContentSwitcher(initial='inicio', id='paneles'):
-                    with VerticalScroll(id='inicio'):
+                    with Panel(id='inicio'):
                         yield Static(id='inicio-txt')
                     with Vertical(id='descargar'):
                         yield Static(id='desc-cab')
@@ -327,16 +439,18 @@ class ControlSII(App):
                         yield ProgressBar(id='total-bar', show_eta=False)
                         yield Static('', id='soc-txt', classes='etiqueta')
                         yield ProgressBar(id='soc-bar', show_eta=False, show_percentage=False)
-                        with VerticalScroll(id='desc-log'):
+                        with Panel(id='desc-log'):
                             yield Static(id='desc-lineas')
                             yield Static(id='desc-res')
-                    with VerticalScroll(id='sociedades'):
+                    with Panel(id='sociedades'):
                         yield Static(id='soc-lista')
+                    with Panel(id='accion'):
+                        yield Static(id='accion-txt')
                     with Horizontal(id='ayuda'):
-                        yield OptionList(id='temas')
-                        with VerticalScroll(id='tema-caja'):
+                        yield Lista(id='temas')
+                        with Panel(id='tema-caja'):
                             yield Static(id='tema')
-                    with VerticalScroll(id='formulario'):
+                    with Panel(id='formulario'):
                         yield Static(id='form-texto')
                         yield Static('', id='form-pregunta')
                         yield Vertical(id='form-respuesta')
@@ -374,6 +488,11 @@ class ControlSII(App):
             self.query_one(i).display = not ocultar
 
     def _mostrar(self, panel):
+        if panel not in PANELES:  # una acción: su ficha
+            self.query_one('#accion-txt', Static).update(
+                _texto(lambda: _ficha(panel, C.cargar(), self.descargando), self._ancho()))
+            self._accion = panel
+            panel = 'accion'
         self.query_one('#paneles', ContentSwitcher).current = panel
         if panel == 'inicio':
             self._pintar_inicio()
@@ -402,7 +521,7 @@ class ControlSII(App):
     # ------------------------------------------------------------------ menú
     @on(OptionList.OptionHighlighted, '#opciones')
     def _resaltada(self, ev):
-        if ev.option.id in PANELES:
+        if self.formulario is None and ev.option.id is not None:
             self._mostrar(ev.option.id)
 
     @on(OptionList.OptionSelected, '#opciones')
@@ -441,9 +560,24 @@ class ControlSII(App):
             return
         self.query_one('#opciones', OptionList).focus()
 
+    def action_mover(self, paso):
+        """↑ ↓ cuando el foco no está en una lista (un botón, o nada): vuelve al menú y se mueve en él."""
+        if self.formulario is not None:
+            return
+        opciones = self.query_one('#opciones', OptionList)
+        opciones.focus()
+        opciones.action_cursor_down() if paso > 0 else opciones.action_cursor_up()
+
+    def check_action(self, action, parameters):
+        if action == 'mover' and self.formulario is not None:
+            return False  # con un formulario abierto las flechas son suyas: no se anuncian
+        return True
+
     def action_refrescar(self):
         actual = self.query_one('#paneles', ContentSwitcher).current
-        if actual in PANELES and actual != 'descargar':
+        if actual == 'accion':
+            self._mostrar(self._accion)
+        elif actual in PANELES and actual != 'descargar':
             self._mostrar(actual)
 
     def action_salir(self):
@@ -535,7 +669,7 @@ class ControlSII(App):
                 elif g is not None and i:
                     opciones.append(None)
                 opciones.append(Option(_marcado(o), id=f'o{i}'))
-            foco = OptionList(*opciones, classes='r-opciones')
+            foco = Opciones(*opciones, classes='r-opciones')
             caja.mount(foco)
         elif tipo == 'varios':
             # casilla «▐X▌ » (4) y márgenes de la lista (1 + 1 + barra de desplazamiento)
@@ -794,6 +928,8 @@ class ControlSII(App):
         actual = self.query_one('#paneles', ContentSwitcher).current if self.is_mounted else None
         if actual == 'inicio':
             self._pintar_inicio()
+        elif actual == 'accion':
+            self._mostrar(self._accion)
         elif actual == 'ayuda' and hasattr(self, '_temas'):
             self._pintar_tema(self.query_one('#temas', OptionList).highlighted or 0)
 

@@ -72,7 +72,7 @@ def test_cada_tipo_de_pregunta(tmp_path, monkeypatch):
             await _esperar(pilot, lambda: type(app.focused).__name__ == 'Button')
             await pilot.press('enter')
             await _esperar(pilot, _pregunta(app, 'elegir'))
-            await _esperar(pilot, lambda: type(app.focused).__name__ == 'OptionList')
+            await _esperar(pilot, lambda: isinstance(app.focused, tui.OptionList))
             await pilot.press('down', 'enter')
             await _esperar(pilot, _pregunta(app, 'varios'))
             await _esperar(pilot, lambda: bool(app.query('.r-aceptar')))
@@ -124,7 +124,7 @@ def test_descarga_automatica_manual(tmp_path, monkeypatch):
             app.action_ir('programar')
             await _esperar(pilot, _pregunta(app, 'elegir'))
             assert 'Descarga automática' in _texto(app, '#form-texto')
-            await _esperar(pilot, lambda: type(app.focused).__name__ == 'OptionList')
+            await _esperar(pilot, lambda: isinstance(app.focused, tui.OptionList))
             await pilot.press('down', 'down', 'enter')  # de «Cada día» a «Solo cuando yo lo lance»
             await _esperar(pilot, lambda: app.formulario is None)
             assert 'Sin programación' in _texto(app, '#form-texto')
