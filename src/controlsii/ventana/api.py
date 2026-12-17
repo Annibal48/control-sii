@@ -5,6 +5,7 @@ corren en un hilo con un PuenteWeb: lo que pintan con ui se convierte en HTML y 
 un formulario; la respuesta vuelve por responder(). La descarga avisa de cada paso con cs.evento().
 """
 import argparse
+from collections import OrderedDict
 import io
 import json
 import os
@@ -301,6 +302,19 @@ def _filtro(filtro):
         (filtro.get('busca') or '').strip()
 
 
+def estado_cert(c):
+    """Cómo enseñar un certificado (o su falta): estado, texto, clase del punto y fecha."""
+    if c is None:
+        return {'estado': 'sin', 'texto': 'Sin certificado', 'clase': 'p-mal', 'hasta': ''}
+    if c['dias'] < 0:
+        return {'estado': 'caducado', 'texto': 'Caducado', 'clase': 'p-mal', 'hasta': c['hasta'].strftime('%d/%m/%Y')}
+    if c['dias'] <= 30:
+        return {'estado': 'caduca', 'texto': 'Caduca en %d días' % c['dias'], 'clase': 'p-aviso',
+                'hasta': c['hasta'].strftime('%d/%m/%Y')}
+    return {'estado': 'ok', 'texto': 'Vale hasta %s' % c['hasta'].strftime('%m/%Y'), 'clase': 'p-ok',
+            'hasta': c['hasta'].strftime('%d/%m/%Y')}
+
+
 def _dentro(ruta, carpetas):
     r = os.path.normcase(os.path.realpath(ruta))
     return any(c and r.startswith(os.path.normcase(os.path.realpath(c)) + os.sep) for c in carpetas)
@@ -567,15 +581,7 @@ class Api:
         estado_soc = {s.get('sociedad'): s.get('estado') for s in res.get('sociedades') or []}
         filas = []
         for s in cfg['sociedades']:
-            c = CERT.buscar(certs, s['nif'], pats)
-            if c is None:
-                cert = {'estado': 'sin', 'texto': 'Sin certificado', 'clase': 'p-mal'}
-            elif c['dias'] < 0:
-                cert = {'estado': 'caducado', 'texto': 'Caducado', 'clase': 'p-mal'}
-            elif c['dias'] <= 30:
-                cert = {'estado': 'caduca', 'texto': 'Caduca en %d días' % c['dias'], 'clase': 'p-aviso'}
-            else:
-                cert = {'estado': 'ok', 'texto': 'Vale hasta %s' % c['hasta'].strftime('%m/%Y'), 'clase': 'p-ok'}
+            cert = estado_cert(CERT.buscar(certs, s['nif'], pats))
             e = estado_soc.get(s['nombre'])
             marca, color, texto = D.ESTADOS.get(e, ('', '', 'sin descargar' if not e else e))
             f = ctl.get(s['nif']) or {}
@@ -586,6 +592,97 @@ class Api:
         otros = [{'nif': c['nif'], 'nombre': c['nombre'], 'hasta': c['hasta'].strftime('%d/%m/%Y')}
                  for c in CERT.de_sociedades(certs) if c['nif'] not in conf]
         return {'ok': True, 'filas': filas, 'otros': otros, 'error': err or ''}
+
+    # ---- configuración (el asistente, en la ventana)
+    def config_actual(self):
+        from controlsii import asistente as AS
+        from controlsii import programar as P
+        cfg = C.cargar()
+        base = cfg or C.nueva()
+        prog = base.get('programacion') or {'frecuencia': 'manual'}
+        f = prog.get('frecuencia', 'manual')
+        return {'configurado': cfg is not None, 'carpeta': AS.carpeta_sugerida(cfg),
+                'desde': str(base.get('desde') or C.DESDE_SII).replace('-', '/'),
+                'programacion': {'frecuencia': f, 'dia': prog.get('dia', 0 if f != 'mensual' else 17),
+                                 'hora': prog.get('hora', '09:00')},
+                'aviso': base.get('aviso', 'siempre'), 'dias': P.DIAS}
+
+    def elegir_carpeta(self, inicial=''):
+        """La ventana normal de Windows para elegir carpeta. Devuelve la ruta o '' si se cancela."""
+        import webview
+        if self._ventana is None:
+            return ''
+        r = self._ventana.create_file_dialog(webview.FileDialog.FOLDER,
+                                             directory=inicial if inicial and os.path.isdir(inicial) else '')
+        return (r[0] if isinstance(r, (list, tuple)) else r or '') if r else ''
+
+    def revisar_carpeta(self, carpeta):
+        """Sin crear nada: si la ruta vale y si ya tiene descargas del SII (y de qué sociedades)."""
+        from controlsii import asistente as AS
+        try:
+            c = AS.normalizar_carpeta(carpeta)
+        except ValueError as e:
+            return {'ok': False, 'mensaje': str(e)}
+        descargas = c if C.es_carpeta_descargas(c) else os.path.join(c, C.SUB_DESCARGAS)
+        existia = C.es_carpeta_descargas(descargas)
+        return {'ok': True, 'carpeta': c, 'existia': existia,
+                'sociedades': C.sociedades_existentes(descargas) if existia else []}
+
+    def candidatos(self, carpeta=''):
+        """Sociedades para elegir: las de los certificados instalados, las ya configuradas y las que trae la carpeta."""
+        from controlsii import certificados as CERT
+        certs, err = CERT.listar()
+        cfg = C.cargar() or C.nueva()
+        pats = (cfg.get('certificados') or {}).get('patrones_subject')
+        actuales = OrderedDict((s['nif'], s) for s in cfg.get('sociedades') or [])
+        existentes = self.revisar_carpeta(carpeta).get('sociedades', []) if carpeta else []
+        out = OrderedDict()
+        for c in CERT.de_sociedades(certs):
+            previa = actuales.get(c['nif']) or {}
+            out[c['nif']] = {'nif': c['nif'], 'nombre': previa.get('nombre') or c['nombre'],
+                             'carpeta': previa.get('carpeta'), 'cert': estado_cert(c),
+                             'marcada': not actuales or c['nif'] in actuales, 'origen': 'certificado'}
+        for s in list(actuales.values()) + existentes:
+            if s['nif'] in out:
+                if not out[s['nif']]['carpeta'] and s.get('carpeta'):
+                    out[s['nif']]['carpeta'] = s['carpeta']
+                continue
+            out[s['nif']] = {'nif': s['nif'], 'nombre': s['nombre'], 'carpeta': s.get('carpeta'),
+                             'cert': estado_cert(CERT.buscar(certs, s['nif'], pats)), 'marcada': True,
+                             'origen': 'configurada' if s['nif'] in actuales else 'carpeta'}
+        return {'ok': True, 'sociedades': list(out.values()), 'error': err or ''}
+
+    def buscar_nif(self, nif):
+        """Un NIF escrito a mano: si es válido y si su certificado está en este ordenador."""
+        from controlsii import certificados as CERT
+        from controlsii.nif import validar
+        n, err = validar(nif)
+        if err:
+            return {'ok': False, 'mensaje': err}
+        cfg = C.cargar() or C.nueva()
+        certs, _ = CERT.listar()
+        c = CERT.buscar(certs, n, (cfg.get('certificados') or {}).get('patrones_subject'))
+        return {'ok': True, 'nif': n, 'nombre': c['nombre'] if c else '', 'carpeta': None, 'cert': estado_cert(c),
+                'marcada': True, 'origen': 'añadida'}
+
+    def guardar_configuracion(self, datos):
+        from controlsii import asistente as AS
+        from controlsii import programar as P
+        if self._descargando:
+            return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
+        datos = datos or {}
+        cfg = C.cargar() or C.nueva()
+        try:
+            cfg, avisos = AS.aplicar(cfg, datos.get('carpeta'), datos.get('desde'), datos.get('sociedades') or [],
+                                     datos.get('programacion') or {}, datos.get('aviso') or 'siempre')
+        except ValueError as e:
+            return {'ok': False, 'mensaje': str(e)}
+        except OSError as e:
+            return {'ok': False, 'mensaje': 'No puedo crear la carpeta: %s' % e}
+        _CACHE.clear()
+        return {'ok': True, 'avisos': avisos,
+                'resumen': {'carpeta': cfg['carpeta_datos'], 'desde': cfg['desde'].replace('-', '/'),
+                            'sociedades': len(cfg['sociedades']), 'programa': P.describir(cfg.get('programacion'))}}
 
     # ---- flujos con preguntas
     def flujo(self, clave):

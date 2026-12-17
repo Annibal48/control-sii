@@ -52,7 +52,7 @@ const MENU = [
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
-  ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'flujo'],
+  ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'vista'],
                ['ayuda', 'Ayuda', 'texto'], ['problema', 'Enviar un problema', 'flujo']]],
 ];
 const TITULOS = {
@@ -91,6 +91,7 @@ const estado = {
   intra: { desde: '', hasta: '', r: null, filtro: 'todas', cargando: false, todas: false },
   comp: null, compFiltro: 'todas',
   socs: null,
+  conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
 };
 
 // ------------------------------------------------------------------ avisos
@@ -138,6 +139,7 @@ async function ir(clave, tipo) {
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
+    if (clave === 'configurar') { const p = estado.confPaso; estado.confPaso = null; prepararConfig(p); }
   }
   pintar();
   $('#contenido').focus();
@@ -154,7 +156,7 @@ function pintar() {
   const c = $('#contenido'); c.replaceChildren();
   const v = estado.vista;
   const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, comparar: vistaComparar,
-    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda };
+    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (vistas[v]) c.append(cabecera(v), vistas[v]());
 }
@@ -191,7 +193,7 @@ function vistaInicio() {
   if (!d.configurado) {
     return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Aún no está configurado' }),
       el('div', { text: 'Elige la carpeta de datos y tus sociedades para empezar.' }),
-      el('div', {}, el('button', { class: 'btn', onclick: () => ir('configurar', 'flujo') }, 'Configurar Control SII')));
+      el('div', {}, el('button', { class: 'btn', onclick: () => ir('configurar', 'vista') }, 'Configurar Control SII')));
   }
   const iniciales = el('div', { class: 'iniciales', 'aria-hidden': 'true' }, ...'EFMAMJJASOND'.split('').map((x) => el('span', { text: x })));
   const explica = { ok: 'descargado', ultimo: 'último mes cerrado', falta: 'falta por descargar o cerrar', curso: 'mes en curso', futuro: 'aún no ha llegado', fuera: 'no está en el SII' };
@@ -520,9 +522,175 @@ function vistaSociedades() {
       el('tbody', {}, ...s.otros.map((o) => el('tr', {}, el('td', { text: o.nombre }), el('td', { class: 'm', text: o.nif }), el('td', { class: 'm', text: o.hasta }))))));
   }
   partes.push(el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: cargarSociedades }, 'Volver a mirar'),
-    el('button', { class: 'btn2', onclick: () => ir('configurar', 'flujo') }, 'Cambiar las sociedades')));
+    el('button', { class: 'btn2', onclick: () => { estado.conf = null; estado.confPaso = 3; ir('configurar', 'vista'); } }, 'Cambiar las sociedades')));
   return el('div', { class: 'pila' }, ...partes);
 }
+
+
+// ------------------------------------------------------------------ asistente de configuración
+const PASOS = ['Carpeta', 'Desde cuándo', 'Sociedades', 'Descarga automática', 'Revisar y guardar'];
+
+async function prepararConfig(paso) {
+  if (estado.conf && !estado.conf.hecho) { if (paso) await irPaso(paso); else if (estado.vista === 'configurar') pintar(); return; }
+  if (estado.confCargando) return;  // ya se está preparando (dos clics seguidos)
+  estado.confCargando = true;
+  const c = await api().config_actual();
+  estado.confCargando = false;
+  estado.conf = { paso: 1, visto: 1, datos: { carpeta: c.carpeta, desde: c.desde, programacion: c.programacion, aviso: c.aviso },
+    dias: c.dias, configurado: c.configurado, info: null, cand: null, cargandoCand: false, nuevo: { nif: '', nombre: '', pendiente: null },
+    guardando: false, hecho: null };
+  if (paso) await irPaso(paso);
+  if (estado.vista === 'configurar') pintar();
+}
+
+async function cargarCandidatos() {
+  const k = estado.conf;
+  k.cargandoCand = true; pintar();
+  const r = await api().candidatos(k.datos.carpeta);
+  k.cargandoCand = false;
+  const previas = new Map((k.cand || []).map((x) => [x.nif, x]));
+  k.cand = r.sociedades.map((x) => (previas.has(x.nif) ? Object.assign(x, { marcada: previas.get(x.nif).marcada }) : x));
+  for (const x of previas.values()) if (x.origen === 'añadida' && !k.cand.some((y) => y.nif === x.nif)) k.cand.push(x);
+  k.errorCert = r.error;
+  if (estado.vista === 'configurar') pintar();
+}
+
+async function irPaso(n) {
+  const k = estado.conf;
+  if (n > k.paso) {  // al avanzar se comprueba el paso actual
+    if (k.paso === 1) {
+      const r = await api().revisar_carpeta(k.datos.carpeta);
+      if (!r.ok) { cs.aviso(r.mensaje); return; }
+      k.datos.carpeta = r.carpeta; k.info = r;
+    }
+    if (k.paso === 2 && !/^\d{4}([\/-]\d{1,2})?$/.test(String(k.datos.desde).trim())) { cs.aviso('Escribe un año desde 2017 (por ejemplo 2019) o año/mes (2021/05)'); return; }
+    if (k.paso === 3 && !k.cand) { cs.aviso('Espera a que termine de buscar los certificados'); return; }
+  }
+  k.paso = n; k.visto = Math.max(k.visto, n);
+  if (n === 3 && !k.cand) cargarCandidatos();
+  pintar();
+}
+
+async function anadirNif(forzar) {
+  const k = estado.conf, nv = k.nuevo;
+  if (forzar && nv.pendiente) {
+    k.cand.push(Object.assign(nv.pendiente, { nombre: nv.nombre.trim() || nv.pendiente.nif }));
+    k.nuevo = { nif: '', nombre: '', pendiente: null }; pintar(); return;
+  }
+  const r = await api().buscar_nif(nv.nif);
+  if (!r.ok) { cs.aviso(r.mensaje); return; }
+  if (k.cand.some((x) => x.nif === r.nif)) { const x = k.cand.find((y) => y.nif === r.nif); x.marcada = true; cs.aviso('Esa sociedad ya está en la lista: la he marcado'); k.nuevo = { nif: '', nombre: '', pendiente: null }; pintar(); return; }
+  if (r.cert.estado === 'sin') { nv.pendiente = r; pintar(); return; }
+  k.cand.push(r); k.nuevo = { nif: '', nombre: '', pendiente: null };
+  cs.aviso(r.nombre + ': certificado encontrado');
+  pintar();
+}
+
+async function guardarConfig() {
+  const k = estado.conf;
+  if (!k.cand) { cs.aviso('Falta revisar las sociedades (paso 3)'); return; }  // nunca se guarda una lista sin cargar
+  k.guardando = true; pintar();
+  const d = Object.assign({}, k.datos, { sociedades: k.cand.filter((x) => x.marcada).map((x) => ({ nif: x.nif, nombre: x.nombre, carpeta: x.carpeta })) });
+  const r = await api().guardar_configuracion(d);
+  k.guardando = false;
+  if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+  k.hecho = r;
+  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {};
+  cargarInicio();
+  pintar();
+}
+
+function vistaConfig() {
+  const k = estado.conf;
+  if (!k) return cargando('Leyendo la configuración…');
+  if (k.hecho) {
+    const r = k.hecho.resumen;
+    return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Configuración guardada' }),
+      el('div', { class: 'resumen-conf' }, ...[['Carpeta', r.carpeta], ['Desde', r.desde], ['Sociedades', String(r.sociedades)], ['Descarga automática', r.programa]]
+        .map(([e, v]) => [el('span', { class: 'etiqueta', text: e }), el('span', { class: e === 'Desde' ? 'm' : '', text: v })]).flat()),
+      ...k.hecho.avisos.map((a) => el('div', { class: 'nota' }, punto(a.startsWith('No se ha') ? 'p-aviso' : 'p-ok'), a)),
+      el('div', { class: 'botones' },
+        r.sociedades ? el('button', { class: 'btn', onclick: () => { ir('descargar', 'vista'); empezarDescarga(); } }, 'Descargar ahora') : null,
+        el('button', { class: r.sociedades ? 'btn2' : 'btn', onclick: () => { estado.conf = null; ir('inicio', 'vista'); } }, 'Ir al inicio')));
+  }
+  const pasos = el('ol', { class: 'pasos' }, ...PASOS.map((t, i) => el('li', {},
+    el('button', { class: 'paso', 'aria-current': k.paso === i + 1 ? 'step' : 'false', disabled: i + 1 > k.visto, onclick: () => irPaso(i + 1) },
+      el('span', { class: 'm num-paso', text: String(i + 1) }), t))));
+  const cuerpo = [vistaPaso[k.paso - 1](k)];
+  const nav = el('div', { class: 'botones' },
+    k.paso > 1 ? el('button', { class: 'btn2', onclick: () => irPaso(k.paso - 1) }, 'Atrás') : null,
+    k.paso < 5 ? el('button', { class: 'btn', onclick: () => irPaso(k.paso + 1) }, 'Siguiente')
+      : el('button', { class: 'btn', disabled: k.guardando, onclick: guardarConfig }, k.guardando ? 'Guardando…' : 'Guardar la configuración'),
+    el('span', { class: 'nota', text: k.configurado ? 'Lo que no cambies se queda como está. Nada se guarda hasta el último paso.' : 'Nada se guarda hasta el último paso.' }));
+  return el('div', { class: 'pila' }, pasos, el('div', { class: 'tarjeta pila' }, ...cuerpo), nav);
+}
+
+const vistaPaso = [
+  (k) => el('div', { class: 'pila' }, el('h2', { text: 'Dónde guardar las descargas' }),
+    el('div', { style: 'color: var(--texto-2)', text: 'En esta carpeta se guardan los libros que se descargan de Hacienda, los libros de tu contabilidad para comparar y los informes.' }),
+    el('div', { class: 'filtros' },
+      campo({ value: k.datos.carpeta, style: 'flex: 1 1 420px', 'aria-label': 'Carpeta', oninput: (ev) => { k.datos.carpeta = ev.target.value; k.info = null; } }),
+      el('button', { class: 'btn2', onclick: async () => { const c = await api().elegir_carpeta(k.datos.carpeta); if (c) { k.datos.carpeta = c; k.info = null; pintar(); } } }, 'Elegir…')),
+    k.info && k.info.existia ? el('div', { class: 'nota' }, punto('p-ok'), 'Esta carpeta ya tiene descargas del SII (' + k.info.sociedades.length + ' sociedades): se usa tal cual y solo se bajará lo que falte.') : null,
+    el('div', { class: 'nota', text: 'Dentro se crean «1. Descargas AEAT», «2. Libros contables» y «3. Informes».' })),
+  (k) => el('div', { class: 'pila' }, el('h2', { text: 'Desde cuándo descargar' }),
+    el('div', { style: 'color: var(--texto-2)', text: 'La primera vez se descarga todo desde la fecha que elijas; después, solo lo que falte. El SII empezó en julio de 2017: si no lo sabes, deja 2017/07 y los meses sin datos se saltan.' }),
+    el('label', { class: 'rotulo' }, 'Primer mes', campo({ value: k.datos.desde, class: 'campo m', style: 'width: 140px', 'aria-label': 'Primer mes', oninput: (ev) => { k.datos.desde = ev.target.value; } }))),
+  (k) => {
+    if (!k.cand) return cargando('Buscando los certificados de sociedades instalados en este ordenador…');
+    const filas = k.cand.map((x) => el('tr', {},
+      el('td', {}, el('input', { type: 'checkbox', checked: x.marcada, 'aria-label': x.nombre, onchange: (ev) => { x.marcada = ev.target.checked; } })),
+      el('td', { text: x.nombre }), el('td', { class: 'm', text: x.nif }),
+      el('td', {}, el('span', { class: 'estado' }, punto(x.cert.clase), x.cert.texto)),
+      el('td', { class: 'nota', text: { certificado: '', configurada: 'Ya estaba configurada', carpeta: 'Estaba en la carpeta', 'añadida': 'Añadida a mano' }[x.origen] || '' })));
+    const nv = k.nuevo;
+    const anadir = el('div', { class: 'filtros' },
+      campo({ value: nv.nif, class: 'campo m', style: 'width: 160px', placeholder: 'NIF', 'aria-label': 'NIF a añadir', oninput: (ev) => { nv.nif = ev.target.value; nv.pendiente = null; }, onkeydown: (ev) => { if (ev.key === 'Enter') anadirNif(false); } }),
+      el('button', { class: 'btn2', onclick: () => anadirNif(false) }, 'Añadir'),
+      el('button', { class: 'btn2', disabled: k.cargandoCand, onclick: cargarCandidatos }, k.cargandoCand ? 'Buscando…' : 'Volver a buscar certificados'));
+    const pendiente = nv.pendiente ? el('div', { class: 'tarjeta pila', style: 'background: var(--realce)' },
+      el('div', {}, punto('p-mal'), 'No encuentro el certificado de ' + nv.pendiente.nif + ' en este ordenador. Sin certificado no se puede descargar; puedes añadirla y se descargará cuando lo instales.'),
+      el('div', { class: 'filtros' }, campo({ value: nv.nombre, placeholder: 'Nombre de la sociedad', style: 'width: 320px', 'aria-label': 'Nombre de la sociedad', oninput: (ev) => { nv.nombre = ev.target.value; } }),
+        el('button', { class: 'btn2', onclick: () => anadirNif(true) }, 'Añadirla igualmente'),
+        el('button', { class: 'btn2', onclick: () => anadirNif(false) }, 'Volver a buscarlo'),
+        el('button', { class: 'btn2', onclick: () => { k.nuevo = { nif: '', nombre: '', pendiente: null }; pintar(); } }, 'No añadirla'))) : null;
+    return el('div', { class: 'pila' }, el('h2', { text: 'Sociedades y certificados' }),
+      el('div', { style: 'color: var(--texto-2)', text: 'Marca las sociedades que quieres descargar. Salen las que tienen su certificado instalado en este ordenador y las que ya estaban configuradas.' }),
+      k.errorCert ? el('div', { class: 'nota' }, punto('p-mal'), k.errorCert) : null,
+      k.cand.length ? el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+        el('thead', {}, el('tr', {}, el('th'), ...['Sociedad', 'NIF', 'Certificado', ''].map((h) => el('th', { text: h })))), el('tbody', {}, ...filas)))
+        : el('div', { class: 'nota', text: 'No he encontrado ningún certificado de sociedad. Si usas un gestor de certificados, ábrelo y pulsa «Volver a buscar certificados». Para instalar uno: doble clic en el fichero .pfx o .p12.' }),
+      el('div', { class: 'etiqueta', text: 'Si falta alguna, escribe su NIF' }), anadir, pendiente);
+  },
+  (k) => {
+    const p = k.datos.programacion;
+    const opciones = [['manual', 'Solo cuando la lance yo'], ['diaria', 'Cada día'], ['semanal', 'Cada semana'], ['mensual', 'Cada mes']];
+    const radios = el('div', { class: 'elecciones', role: 'radiogroup', 'aria-label': 'Cada cuánto' }, ...opciones.map(([v, t]) =>
+      el('label', { class: 'eleccion' }, el('input', { type: 'radio', name: 'frecuencia', checked: p.frecuencia === v, onchange: () => { p.frecuencia = v; if (v === 'mensual' && !(p.dia >= 1)) p.dia = 17; if (v === 'semanal' && !(p.dia >= 0 && p.dia <= 6)) p.dia = 0; pintar(); } }), t)));
+    const extra = [];
+    if (p.frecuencia === 'semanal') extra.push(el('label', { class: 'rotulo' }, 'Día', el('select', { class: 'campo', style: 'width: 160px', onchange: (ev) => { p.dia = Number(ev.target.value); } }, ...k.dias.map((d, i) => el('option', { value: i, text: d, selected: Number(p.dia) === i })))));
+    if (p.frecuencia === 'mensual') extra.push(el('label', { class: 'rotulo' }, 'Día del mes', campo({ value: p.dia, class: 'campo m', style: 'width: 80px', type: 'number', min: 1, max: 28, oninput: (ev) => { p.dia = Number(ev.target.value); } })),
+      el('span', { class: 'nota', text: 'A partir del día 16 la AEAT ya tiene cerrado el mes anterior.' }));
+    if (p.frecuencia !== 'manual') {
+      extra.push(el('label', { class: 'rotulo' }, 'Hora', campo({ value: p.hora, class: 'campo m', style: 'width: 90px', oninput: (ev) => { p.hora = ev.target.value; } })));
+      extra.push(el('label', { class: 'rotulo' }, 'Avisarme al terminar', el('select', { class: 'campo', style: 'width: 260px', onchange: (ev) => { k.datos.aviso = ev.target.value; } },
+        ...[['siempre', 'Siempre, con el resumen'], ['incidencias', 'Solo si hay algo que revisar'], ['nunca', 'Nunca']].map(([v, t]) => el('option', { value: v, text: t, selected: k.datos.aviso === v })))));
+    }
+    return el('div', { class: 'pila' }, el('h2', { text: 'Cuándo descargar automáticamente' }), radios,
+      extra.length ? el('div', { class: 'filtros' }, ...extra) : null,
+      el('div', { class: 'nota', text: p.frecuencia === 'manual' ? 'Lanzarás la descarga tú, desde «Descargar de Hacienda».' : 'Se programa en Windows. El ordenador tiene que estar encendido y con tu sesión iniciada; si está apagado a esa hora, se hace al encenderlo.' }));
+  },
+  (k) => {
+    const marcadas = (k.cand || []).filter((x) => x.marcada);
+    const p = k.datos.programacion;
+    const prog = p.frecuencia === 'manual' ? 'Solo cuando la lances tú' : (p.frecuencia === 'diaria' ? 'Cada día' : p.frecuencia === 'semanal' ? 'Cada ' + (k.dias[p.dia] || '').toLowerCase() : 'El día ' + p.dia + ' de cada mes') + ' a las ' + p.hora;
+    return el('div', { class: 'pila' }, el('h2', { text: 'Revisa y guarda' }),
+      el('div', { class: 'resumen-conf' }, ...[['Carpeta', k.datos.carpeta], ['Desde', k.datos.desde],
+        ['Sociedades', k.cand ? marcadas.length + (marcadas.length ? ': ' + marcadas.map((x) => x.nombre).join(', ') : '') : 'las que ya tenías'],
+        ['Descarga automática', prog]].map(([e, v]) => [el('span', { class: 'etiqueta', text: e }), el('span', { class: e === 'Desde' ? 'm' : '', text: v })]).flat()),
+      k.cand && !marcadas.length ? el('div', { class: 'nota' }, punto('p-aviso'), 'No hay ninguna sociedad marcada: podrás añadirlas más tarde.') : null);
+  },
+];
 
 // ------------------------------------------------------------------ flujos con preguntas
 cs.flujo = (m) => {

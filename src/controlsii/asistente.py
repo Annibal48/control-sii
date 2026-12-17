@@ -12,6 +12,116 @@ from controlsii.nif import validar
 TOTAL = 4
 
 
+# ---------------------------------------------------------------- cálculos (los usan la consola y la ventana)
+def carpeta_sugerida(cfg):
+    return (cfg or {}).get('carpeta_datos') or os.path.join(os.path.expanduser('~'), 'Documents', 'Control SII')
+
+
+def normalizar_carpeta(texto):
+    """Ruta completa escrita por la persona (admite %USERPROFILE% y comillas). ValueError si no es completa."""
+    carpeta = os.path.expandvars((texto or '').strip().strip('"'))
+    if not carpeta or not os.path.isabs(carpeta):
+        raise ValueError('Escribe una ruta completa, por ejemplo D:\\Fiscal\\Control SII')
+    return carpeta
+
+
+def normalizar_desde(texto):
+    """«2021», «2021-05» o «2021/05» → «2021-05». Antes de julio de 2017 (inicio del SII) → «2017-07»."""
+    m = re.fullmatch(r'(\d{4})(?:[-/](\d{1,2}))?', (texto or '').strip())
+    if not (m and 2017 <= int(m.group(1)) <= 2100 and 1 <= int(m.group(2) or 1) <= 12):
+        raise ValueError('Escribe un año desde 2017, por ejemplo 2019.')
+    y, mes = int(m.group(1)), int(m.group(2) or 1)
+    if (y, mes) < (2017, 7):
+        y, mes = 2017, 7
+    return '%04d-%02d' % (y, mes)
+
+
+def normalizar_hora(texto):
+    m = re.fullmatch(r'(\d{1,2})[:.h]?(\d{2})?', (texto or '').strip())
+    if m and int(m.group(1)) < 24 and int(m.group(2) or 0) < 60:
+        return '%02d:%02d' % (int(m.group(1)), int(m.group(2) or 0))
+    raise ValueError('Escribe la hora así: 09:00')
+
+
+def normalizar_programacion(prog):
+    """{'frecuencia': diaria|semanal|mensual|manual, 'dia', 'hora'} comprobado. ValueError si algo no vale."""
+    f = (prog or {}).get('frecuencia') or 'manual'
+    if f == 'manual':
+        return {'frecuencia': 'manual'}
+    if f not in ('diaria', 'semanal', 'mensual'):
+        raise ValueError('Frecuencia no válida.')
+    nueva = {'frecuencia': f}
+    if f == 'semanal':
+        d = int(prog.get('dia', 0))
+        if not 0 <= d <= 6:
+            raise ValueError('Día de la semana no válido.')
+        nueva['dia'] = d
+    elif f == 'mensual':
+        d = int(prog.get('dia', 1))
+        if not 1 <= d <= 28:
+            raise ValueError('Escribe un día del mes del 1 al 28.')
+        nueva['dia'] = d
+    nueva['hora'] = normalizar_hora(prog.get('hora', '09:00'))
+    return nueva
+
+
+def asignar_carpetas(sociedades):
+    """Las carpetas que ya tenían se conservan; las nuevas se numeran a continuación («07. EMPRESA»)."""
+    usados = [s['carpeta'] for s in sociedades if s.get('carpeta')]
+    n = max([int(m.group(1)) for u in usados for m in [re.match(r'^(\d+)\.', u)] if m] or [0])
+    for s in sociedades:
+        if not s.get('carpeta'):
+            n += 1
+            s['carpeta'] = C.nombre_carpeta(n, s['nombre'])
+    return sociedades
+
+
+def aplicar(cfg, carpeta, desde, sociedades, programacion, aviso='siempre'):
+    """Guarda una configuración completa de una vez (lo que la consola hace paso a paso). sociedades: lista de
+    {nif, nombre, carpeta (opcional)}. Comprueba todo antes de tocar nada; luego crea las carpetas, guarda, apunta las
+    sociedades en el control de descargas y programa (o quita) la descarga automática. Devuelve (cfg, avisos).
+    ValueError si algo no vale; OSError si no se puede crear la carpeta."""
+    carpeta = normalizar_carpeta(carpeta)
+    desde = normalizar_desde(desde)
+    prog = normalizar_programacion(programacion)
+    if aviso not in N.MODOS:
+        raise ValueError('Aviso no válido.')
+    previas = {s['nif']: s for s in cfg.get('sociedades') or []}
+    socs, vistos = [], set()
+    for s in sociedades or []:
+        nif, err = validar(s.get('nif'))
+        if err:
+            raise ValueError('%s: %s' % (s.get('nif'), err))
+        if nif in vistos:
+            continue
+        vistos.add(nif)
+        carpeta_soc = s.get('carpeta') or (previas.get(nif) or {}).get('carpeta')
+        if carpeta_soc and not C.sociedad_valida({'nif': nif, 'carpeta': carpeta_soc}):
+            carpeta_soc = None  # una carpeta con barras o «..» no se usa: se le da una nueva
+        socs.append({'nif': nif, 'nombre': (s.get('nombre') or '').strip() or nif, 'carpeta': carpeta_soc})
+    raiz, rutas = C.preparar_carpeta(carpeta)
+    cfg['carpeta_datos'] = raiz
+    cfg['rutas'].update(rutas)
+    cfg['desde'] = desde
+    cfg['sociedades'] = [s for s in asignar_carpetas(socs) if C.sociedad_valida(s)]
+    C.guardar(cfg)
+    C.sincronizar_sociedades(cfg)
+    avisos = []
+    if prog['frecuencia'] == 'manual':
+        P.borrar()
+    else:
+        cfg['aviso'] = aviso
+        ok, msg = P.crear(prog)
+        if ok:
+            avisos.append('Programado %s. Próxima descarga: %s.' % (P.describir(prog), msg))
+        else:
+            avisos.append('No se ha podido programar la descarga automática: %s' % msg)
+            prog = {'frecuencia': 'manual'}
+    cfg['programacion'] = prog
+    C.guardar(cfg)
+    return cfg, avisos
+
+
 def ejecutar():
     cfg = C.cargar() or C.nueva()
     primera = not C.existe()
@@ -31,8 +141,7 @@ def ejecutar():
 # ---------------------------------------------------------------- 1. carpeta
 def paso_carpeta(cfg):
     ui.paso(1, TOTAL, 'Dónde guardar las descargas')
-    actual = cfg.get('carpeta_datos')
-    sugerida = actual or os.path.join(os.path.expanduser('~'), 'Documents', 'Control SII')
+    sugerida = carpeta_sugerida(cfg)
     ui.texto('En esta carpeta se guardarán los libros que se descargan de Hacienda y los informes.')
     ui.texto(f'Sugerida: [bold]{sugerida}[/]')
     i = ui.elegir('¿Qué quieres hacer?', ['Usar la sugerida', 'Elegir otra carpeta (se abre una ventana)', 'Escribir la ruta'])
@@ -45,11 +154,11 @@ def paso_carpeta(cfg):
             i = 2
     if i == 2:
         while True:
-            carpeta = ui.preguntar('Escribe la ruta de la carpeta', sugerida).strip('"')
-            if carpeta and os.path.isabs(os.path.expandvars(carpeta)):
-                carpeta = os.path.expandvars(carpeta)
+            try:
+                carpeta = normalizar_carpeta(ui.preguntar('Escribe la ruta de la carpeta', sugerida))
                 break
-            ui.error('Escribe una ruta completa, por ejemplo D:\\Fiscal\\Control SII')
+            except ValueError as e:
+                ui.error(str(e))
     try:
         existia = C.es_carpeta_descargas(carpeta)
         raiz, rutas = C.preparar_carpeta(carpeta)
@@ -74,14 +183,11 @@ def paso_desde(cfg):
     actual = cfg.get('desde') or C.DESDE_SII
     while True:
         r = ui.preguntar('Primer año (o año-mes, por ejemplo 2021 o 2021-05)', actual[:4] if actual.endswith('-01') else actual)
-        m = re.fullmatch(r'(\d{4})(?:[-/](\d{1,2}))?', r)
-        if m and 2017 <= int(m.group(1)) <= 2100 and 1 <= int(m.group(2) or 1) <= 12:
-            y, mes = int(m.group(1)), int(m.group(2) or 1)
-            if (y, mes) < (2017, 7):
-                y, mes = 2017, 7
-            cfg['desde'] = '%04d-%02d' % (y, mes)
+        try:
+            cfg['desde'] = normalizar_desde(r)
             break
-        ui.error('Escribe un año desde 2017, por ejemplo 2019.')
+        except ValueError as e:
+            ui.error(str(e))
     ui.ok(f'Se descargará desde {cfg["desde"][5:]}/{cfg["desde"][:4]}.')
 
 
@@ -156,14 +262,7 @@ def paso_sociedades(cfg):
 
     if not sociedades:
         ui.aviso('No hay ninguna sociedad configurada. Podrás añadirlas más tarde.')
-    # carpetas: se conservan las que ya tenían; las nuevas, numeradas a continuación
-    usados = [s['carpeta'] for s in sociedades if s.get('carpeta')]
-    n = max([int(m.group(1)) for u in usados for m in [re.match(r'^(\d+)\.', u)] if m] or [0])
-    for s in sociedades:
-        if not s.get('carpeta'):
-            n += 1
-            s['carpeta'] = C.nombre_carpeta(n, s['nombre'])
-    cfg['sociedades'] = sociedades
+    cfg['sociedades'] = asignar_carpetas(sociedades)
     if sociedades:
         n = len(sociedades)
         ui.ok(f'{n} {"sociedad configurada" if n == 1 else "sociedades configuradas"}')
@@ -194,12 +293,11 @@ def paso_programacion(cfg, numerado=True):
         ui.info('Consejo: a partir del día 16 la AEAT ya tiene cerrado el mes anterior.')
     if claves[i] != 'manual':
         while True:
-            r = ui.preguntar('¿A qué hora? (HH:MM)', prog.get('hora', '09:00'))
-            m = re.fullmatch(r'(\d{1,2})[:.h]?(\d{2})?', r)
-            if m and int(m.group(1)) < 24 and int(m.group(2) or 0) < 60:
-                nueva['hora'] = '%02d:%02d' % (int(m.group(1)), int(m.group(2) or 0))
+            try:
+                nueva['hora'] = normalizar_hora(ui.preguntar('¿A qué hora? (HH:MM)', prog.get('hora', '09:00')))
                 break
-            ui.error('Escribe la hora así: 09:00')
+            except ValueError as e:
+                ui.error(str(e))
         avisos = ['Siempre, con el resumen', 'Solo si hay algo que revisar', 'Nunca']
         a = ui.elegir('¿Te aviso con una notificación de Windows al terminar?', avisos,
                       N.MODOS.index(cfg.get('aviso', 'siempre')) + 1 if cfg.get('aviso', 'siempre') in N.MODOS else 1)

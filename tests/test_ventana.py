@@ -322,3 +322,109 @@ def test_sociedades_y_certificados(tmp_path, monkeypatch):
     assert uno['cert']['estado'] == 'ok' and uno['rec'] == '2026/03' and dos['cert']['estado'] == 'sin'
     assert uno['sii']['texto'] == 'Sin descargar'
     assert [o['nif'] for o in r['otros']] == ['B00000009']
+
+
+# ------------------------------------------------------------------ fase 3: el asistente en la ventana
+from conftest import cif  # noqa: E402
+
+N1, N2, N3 = cif('B', '0000001'), cif('B', '0000002'), cif('B', '0000003')  # NIF inventados con dígito de control
+def _certs(*nifs):
+    hoy = date.today()
+    return [{'nif': n, 'nombre': 'EMPRESA %s, S.L.' % n[-1], 'titular': '', 'hasta': date(hoy.year + 1, 3, 1),
+             'desde': date(hoy.year - 1, 1, 1), 'dias': 400, 'vigente': True, 'huella': n, 'subject': 'x'} for n in nifs]
+
+
+@pytest.fixture
+def sin_tareas(monkeypatch):
+    """Ningún test toca el Programador de tareas de Windows."""
+    from controlsii import programar as P
+    hechas = []
+    monkeypatch.setattr(P, 'borrar', lambda: hechas.append(('borrar',)) or (True, 'no había ninguna'))
+    monkeypatch.setattr(P, 'crear', lambda prog: hechas.append(('crear', prog)) or (True, '22/12/2026 9:00'))
+    return hechas
+
+
+def test_normalizar_lo_que_escribe_la_persona():
+    from controlsii import asistente as AS
+    assert AS.normalizar_desde('2017-03') == '2017-07' and AS.normalizar_desde('2021/5') == '2021-05'
+    assert AS.normalizar_hora('9') == '09:00' and AS.normalizar_hora('21.30') == '21:30'
+    assert AS.normalizar_programacion({'frecuencia': 'mensual', 'dia': '17', 'hora': '8'}) == {'frecuencia': 'mensual', 'dia': 17, 'hora': '08:00'}
+    assert AS.normalizar_programacion({'frecuencia': 'manual', 'hora': 'basura'}) == {'frecuencia': 'manual'}
+    for f, args in ((AS.normalizar_desde, '2016'), (AS.normalizar_hora, '25:00'), (AS.normalizar_carpeta, 'relativa'),
+                    (AS.normalizar_programacion, {'frecuencia': 'mensual', 'dia': 30, 'hora': '09:00'}),
+                    (AS.normalizar_programacion, {'frecuencia': 'cada hora'})):
+        with pytest.raises(ValueError):
+            f(args)
+
+
+def test_asistente_en_la_ventana_primera_vez(tmp_path, monkeypatch, sin_tareas):
+    from controlsii import certificados as CERT
+    monkeypatch.setattr(C, 'cargar', lambda: None)  # aún sin configurar
+    monkeypatch.setattr(CERT, 'listar', lambda: (_certs(N1, N2), None))
+    a = A.Api()
+    c = a.config_actual()
+    assert not c['configurado'] and c['desde'] == '2017/07' and c['programacion']['frecuencia'] == 'manual' and len(c['dias']) == 7
+    carpeta = str(tmp_path / 'Control SII')
+    r = a.revisar_carpeta(carpeta)
+    assert r['ok'] and not r['existia'] and not os.path.exists(carpeta)  # comprobar no crea nada
+    k = a.candidatos(carpeta)
+    assert sorted(x['nif'] for x in k['sociedades']) == sorted([N1, N2]) and all(x['marcada'] for x in k['sociedades'])
+    assert a.buscar_nif('B1234')['ok'] is False
+    sin = a.buscar_nif(N3)
+    assert sin['ok'] and sin['cert']['estado'] == 'sin' and sin['nombre'] == ''
+
+
+def test_guardar_configuracion_desde_la_ventana(tmp_path, monkeypatch, sin_tareas):
+    from controlsii import certificados as CERT
+    monkeypatch.setattr(CERT, 'listar', lambda: (_certs(N1), None))
+    a = A.Api()
+    carpeta = str(tmp_path / 'Control SII')
+    datos = {'carpeta': carpeta, 'desde': '2019', 'aviso': 'incidencias',
+             'programacion': {'frecuencia': 'semanal', 'dia': 2, 'hora': '8:30'},
+             'sociedades': [{'nif': N1.lower(), 'nombre': 'EMPRESA UNO, S.L.', 'carpeta': None},
+                            {'nif': N3, 'nombre': 'EMPRESA TRES, S.A.', 'carpeta': '..\\fuera'}]}
+    r = a.guardar_configuracion(datos)
+    assert r['ok'], r
+    cfg = C.cargar()
+    assert cfg['carpeta_datos'] == carpeta and cfg['desde'] == '2019-01' and cfg['aviso'] == 'incidencias'
+    assert [s['nif'] for s in cfg['sociedades']] == [N1, N3]
+    assert [s['carpeta'] for s in cfg['sociedades']] == ['01. EMPRESA UNO, S.L', '02. EMPRESA TRES, S.A']  # «..\fuera» no vale
+    assert cfg['programacion'] == {'frecuencia': 'semanal', 'dia': 2, 'hora': '08:30'}
+    assert sin_tareas == [('crear', {'frecuencia': 'semanal', 'dia': 2, 'hora': '08:30'})] and 'Programado' in r['avisos'][0]
+    for sub in (C.SUB_DESCARGAS, C.SUB_LIBROS, C.SUB_INFORMES):
+        assert os.path.isdir(os.path.join(carpeta, sub))
+    control = open(os.path.join(carpeta, C.SUB_DESCARGAS, C.CONSOLIDADO, 'SII_Sociedades.csv'), encoding='utf-8-sig').read()
+    assert N1 in control and '02. EMPRESA TRES, S.A' in control
+    assert r['resumen']['sociedades'] == 2 and 'miércoles' in r['resumen']['programa']  # día 2: lunes es el 0
+    # volver a guardar sin cambiar nada conserva las carpetas; pasar a manual quita la tarea
+    k = a.candidatos(carpeta)
+    socs = [{'nif': x['nif'], 'nombre': x['nombre'], 'carpeta': x['carpeta']} for x in k['sociedades'] if x['marcada']]
+    r = a.guardar_configuracion(dict(datos, sociedades=socs, programacion={'frecuencia': 'manual'}))
+    assert r['ok'] and [s['carpeta'] for s in C.cargar()['sociedades']] == ['01. EMPRESA UNO, S.L', '02. EMPRESA TRES, S.A']
+    assert sin_tareas[-1] == ('borrar',) and C.cargar()['programacion'] == {'frecuencia': 'manual'}
+
+
+def test_no_se_guarda_nada_si_algo_no_vale(tmp_path, monkeypatch, sin_tareas):
+    a = A.Api()
+    antes = C.cargar()
+    for datos in ({'carpeta': 'relativa', 'desde': '2019'}, {'carpeta': str(tmp_path / 'x'), 'desde': '2016'},
+                  {'carpeta': str(tmp_path / 'x'), 'desde': '2019', 'sociedades': [{'nif': 'B1', 'nombre': 'MAL'}]},
+                  {'carpeta': str(tmp_path / 'x'), 'desde': '2019', 'programacion': {'frecuencia': 'semanal', 'dia': 9, 'hora': '09:00'}}):
+        r = a.guardar_configuracion(datos)
+        assert r['ok'] is False and r['mensaje']
+    assert C.cargar() == antes and not os.path.exists(tmp_path / 'x') and sin_tareas == []
+
+
+def test_una_carpeta_con_descargas_trae_sus_sociedades(tmp_path, monkeypatch, sin_tareas):
+    from controlsii import certificados as CERT
+    _consolidado(tmp_path)  # deja una carpeta con descargas de dos sociedades
+    carpeta = C.cargar()['carpeta_datos']
+    monkeypatch.setattr(C, 'cargar', lambda: None)  # como en otro ordenador: sin configurar
+    monkeypatch.setattr(CERT, 'listar', lambda: ([], None))
+    a = A.Api()
+    r = a.revisar_carpeta(carpeta)
+    assert r['existia'] and [s['nif'] for s in r['sociedades']] == ['B00000001', 'B00000002']
+    k = a.candidatos(carpeta)
+    assert [(x['nif'], x['origen'], x['carpeta'], x['marcada']) for x in k['sociedades']] == [
+        ('B00000001', 'carpeta', '1', True), ('B00000002', 'carpeta', '2', True)]
+    assert all(x['cert']['estado'] == 'sin' for x in k['sociedades'])
