@@ -107,7 +107,7 @@ Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se ha
 
 ### Comparar con tu contabilidad
 
-<p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 28 facturas para revisar, con una barra por tipo y la lista con el detalle de cada una" width="100%"></p>
+<p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 27 facturas para revisar de 3202 comparadas, con una barra por tipo y la lista con el detalle de cada una" width="100%"></p>
 
 1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
 2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce la sociedad aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») y la primera vez te enseña la relación para que la confirmes.
@@ -126,7 +126,9 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 | **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
 | **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro |
 
-Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Detecta las retenciones de IRPF (el total del libro sin la retención) y el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo), para no dar falsas diferencias.
+Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Para no dar falsas diferencias, detecta las retenciones de IRPF (el total del libro sin la retención), el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo, aunque el programa lo repita en emitidas o como autofactura) y el recargo de equivalencia, aunque vaya sumado a la cuota. Entiende títulos en inglés, cabeceras de dos filas, fechas sin año o en formato mes/día/año y facturas cuya segunda línea deja en blanco el número.
+
+Está probado con libros inventados que copian la exportación de los programas más usados: el formato oficial de la AEAT (el que sacan también A3ERP y a3ASESOR), a3ASESOR, Sage 50, Sage 200, ContaSol, Holded, Odoo, Business Central, NetSuite y SAP. Cuando el fabricante no publica sus columnas, se han deducido de sus manuales.
 
 ### Cruce intragrupo
 
@@ -275,8 +277,8 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 
 ### Desarrollo
 
-- **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
-- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---

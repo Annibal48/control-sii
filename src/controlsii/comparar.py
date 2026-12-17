@@ -101,10 +101,10 @@ def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
             % (n, v) for v, n in sin]
 
 
-def preparar_fichero(ruta, interactivo):
-    """Analiza un fichero. Devuelve (Formato, libro) o (None, motivo)."""
+def preparar_fichero(ruta, interactivo, hoja=None):
+    """Analiza un fichero (o una de sus hojas). Devuelve (Formato, libro) o (None, motivo)."""
     try:
-        fmt = L.Formato(ruta)
+        fmt = L.Formato(ruta, hoja)
     except Exception as e:  # noqa: BLE001 - cualquier fallo al leer se cuenta al usuario
         return None, str(e)
     libro = fmt.libro_detectado()
@@ -116,7 +116,7 @@ def preparar_fichero(ruta, interactivo):
     if not interactivo:
         return None, 'formato nuevo: ábrelo una vez desde el menú («Comparar con mi contabilidad») para indicar sus columnas'
     ui.texto()
-    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (_e(os.path.basename(ruta)), fmt.ifila + 1))
+    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (_e(fmt.nombre_fuente), fmt.fila_titulos))
     _mostrar(fmt)
     if fmt.faltan() or not ui.si_no('¿Están bien las columnas?', True):
         _corregir_columnas(fmt)
@@ -137,7 +137,7 @@ def preparar_fichero(ruta, interactivo):
     if libro == 'columna':
         _preguntar_valores_libro(fmt)
     fmt.guardar(libro if libro in 'ER' else None)
-    L.recordar_libro(ruta, libro)
+    L.recordar_libro(ruta, libro, hoja)
     ui.ok('Formato guardado: la próxima vez se leerá sin preguntar.')
     return fmt, libro
 
@@ -172,9 +172,11 @@ def ejecutar(cfg, programada=False, hoy=None):
             os.startfile(raiz_libros)
         return 0
     con_rec, vistos, confirmados = set(), set(), set()
-    for s, ruta in ficheros:
-        fmt, libro = preparar_fichero(ruta, interactivo)
-        nombre = os.path.relpath(ruta, raiz_libros)
+    # un Excel puede traer cada libro en su hoja (formato de la AEAT, Odoo, A3ERP agrupado): cada hoja se lee aparte
+    ficheros = [(s, ruta, hoja) for s, ruta in ficheros for hoja in L.hojas_con_libros(ruta)]
+    for s, ruta, hoja in ficheros:
+        fmt, libro = preparar_fichero(ruta, interactivo, hoja)
+        nombre = os.path.relpath(ruta, raiz_libros) + (' · ' + hoja if hoja else '')
         if fmt is None:
             ui.aviso('%s: no se ha leído (%s).' % (_e(nombre), _e(libro)))
             leidos.append({'nif': s['nif'] if s else '', 'fichero': nombre, 'libro': '', 'facturas': 0,
@@ -218,6 +220,15 @@ def ejecutar(cfg, programada=False, hoy=None):
     if not facturas:
         ui.aviso('No se ha leído ninguna factura.')
         return 1
+    facturas, quitadas = L.quitar_autorrepercutidas(facturas)
+    for nif, n in quitadas.items():
+        msg = ('%d autorrepercusión(es) de compras con inversión del sujeto pasivo en el libro de emitidas: no se comparan '
+               '(en el SII van solo en recibidas).' % n)
+        ui.aviso('%s: %s' % (_e(next((s['nombre'] for s in sociedades if s['nif'] == nif), nif)), msg))
+        for l in leidos:
+            if l['nif'] == nif and l['libro'] in ('Emitidas', ETIQ_LIBRO['columna']):
+                l['avisos'].append(msg)
+                break
 
     descargas = rutas['descargas_aeat']
     try:

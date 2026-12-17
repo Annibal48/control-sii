@@ -84,6 +84,9 @@ def cargar_sii(descargas):
             r['periodo'] = '%s/%s' % (r['Ejercicio'], r['Periodo'].zfill(2))
             r['fexp'] = _f8(r['Fecha_Expedicion'])
             r['cuota'] = _fl(r['Cuota_Repercutida'] if libro == 'E' else r['Cuota_Soportada'])
+            # inversión del sujeto pasivo (intracomunitarias, obras…): la cuota autoliquidada va aparte y no suma al total
+            r['cuota_isp'] = _fl(r.get('Cuota_ISP')) if libro == 'R' else 0.0
+            r['recargo'] = _fl(r.get('Cuota_Recargo'))
             r['total'] = _fl(r['Total_Factura'])
             r['base'] = _fl(r['Base_Total'])
             r['cid'] = nif_norm(r['Contraparte_ID'])
@@ -163,19 +166,33 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
                 fila['detalle'] = 'Fecha contable prevista: %s' % fref.strftime('%d/%m/%Y')
             elif not fila['detalle']:
                 desde_txt = 'la fecha de la factura' if f['libro'] == 'E' or not f['f_contab'] else 'la fecha contable'
-                fila['detalle'] = '%d días hábiles desde %s (%s)' % (dias, desde_txt, fref.strftime('%d/%m/%Y'))
+                fila['detalle'] = '%d %s desde %s (%s)' % (dias, 'día hábil' if dias == 1 else 'días hábiles', desde_txt,
+                                                         fref.strftime('%d/%m/%Y'))
         else:
             s['usada'] = True
             fila.update(periodo_sii=s['periodo'], fexp_sii=s['fexp'], base_sii=s['base'], cuota_sii=s['cuota'],
                         total_sii=s['total'], estado_sii=s['Estado'])
             if not fila['nombre']:
                 fila['nombre'] = s['Contraparte_Nombre']
-            dt, dc = round(s['total'] - f['total'], 2), round(s['cuota'] - f['cuota'], 2)
+            con_total = f.get('total_real', True)  # sin columna de total en el libro, se compara la base
+            dt = round((s['total'] - f['total']) if con_total else (s['base'] - f['base']), 2)
+            dc = round(s['cuota'] - f['cuota'], 2)
             difs = []
             # IVA autoliquidado (adquisiciones intracomunitarias, inversión del sujeto pasivo): el SII lleva la cuota
-            auto = abs(f['cuota']) <= TOL and abs(s['cuota']) > TOL and abs(dt - dc) <= TOL
+            auto = abs(f['cuota']) <= TOL and abs(s['cuota']) > TOL and abs((dt - dc) if con_total else dt) <= TOL
             if auto:
                 nota = (nota + '. ' if nota else '') + 'IVA autoliquidado: en el SII consta cuota %.2f' % s['cuota']
+            isp = s.get('cuota_isp') or 0.0
+            if not auto and abs(dc) > TOL and abs(isp) > TOL and abs(f['cuota'] - s['cuota'] - isp) <= TOL:
+                # la contabilidad lleva como cuota el IVA autoliquidado; el total, con él o sin él (lo que se paga)
+                dc = 0.0
+                if abs(dt + isp) <= TOL:
+                    dt = 0.0
+                nota = (nota + '. ' if nota else '') + 'IVA autoliquidado (inversión del sujeto pasivo): %.2f' % isp
+            recargo = s.get('recargo') or 0.0
+            if not auto and abs(dc) > TOL and abs(recargo) > TOL and abs(f['cuota'] - s['cuota'] - recargo) <= TOL:
+                dc = 0.0  # la cuota de la contabilidad lleva sumado el recargo de equivalencia (Business Central)
+                nota = (nota + '. ' if nota else '') + 'La cuota de la contabilidad incluye el recargo de equivalencia (%.2f)' % recargo
             reagyp = _fl(s.get('Compensacion_REAGYP'))
             if abs(dc) > TOL and reagyp and abs(reagyp - f['cuota']) <= TOL:
                 auto = True  # régimen especial agrario: en el SII va como compensación, no como cuota
@@ -184,12 +201,14 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
                 difs.append('cuota SII %.2f / contabilidad %.2f' % (s['cuota'], f['cuota']))
             if not auto and abs(dt) > TOL:
                 ret = None
-                if abs(dc) <= TOL and s['base']:
+                if abs(dc) <= TOL and s['base'] and con_total:
                     ret = next((p for p in RETENCIONES if abs(dt - s['base'] * p) <= max(TOL, abs(s['base']) * 0.0005)), None)
                 if ret is not None:
                     nota = (nota + '. ' if nota else '') + 'Total de la contabilidad neto de retención del %d %%' % round(ret * 100)
-                else:
+                elif con_total:
                     difs.append('total SII %.2f / contabilidad %.2f' % (s['total'], f['total']))
+                else:
+                    difs.append('base SII %.2f / contabilidad %.2f' % (s['base'], f['base']))
             if s['fexp'] and f['fecha'] and f.get('fecha_real', True) and s['fexp'] != f['fecha']:
                 nota = (nota + '. ' if nota else '') + 'Fecha de expedición SII %s / contabilidad %s' % (
                     s['fexp'].strftime('%d/%m/%Y'), f['fecha'].strftime('%d/%m/%Y'))

@@ -61,6 +61,19 @@ def test_iva_autoliquidado_no_es_diferencia():
     assert r['UE1']['resultado'] == 'OK' and 'autoliquidado' in r['UE1']['detalle']
 
 
+def test_inversion_del_sujeto_pasivo_con_la_cuota_autoliquidada_en_la_contabilidad():
+    # el SII (consolidado) lleva la cuota autoliquidada aparte (Cuota_ISP) y fuera del total
+    def isp(num):
+        s = sii('R', num, 1000, 0, base=1000)
+        s['cuota_isp'] = 210.0
+        return s
+    r, _, _ = cruzar([conta('R', 'IC1', 1000, 210), conta('R', 'IC2', 1210, 210), conta('R', 'IC3', 1000, 100)],
+                     rec=[isp('IC1'), isp('IC2'), isp('IC3')])
+    assert r['IC1']['resultado'] == 'OK' and 'inversión del sujeto pasivo' in r['IC1']['detalle']
+    assert r['IC2']['resultado'] == 'OK'  # con el IVA autoliquidado sumado al total
+    assert r['IC3']['resultado'] == 'Importe distinto'
+
+
 def test_compensacion_reagyp_no_es_diferencia():
     r, _, _ = cruzar([conta('R', 'AG1', 1000, 120)], rec=[sii('R', 'AG1', 1000, 0, base=1000, reagyp=120)])
     assert r['AG1']['resultado'] == 'OK' and 'REAGYP' in r['AG1']['detalle']

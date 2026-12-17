@@ -3,6 +3,7 @@ import csv
 from datetime import date
 
 import openpyxl
+import pytest
 
 from conftest import cif
 from controlsii import libros as L
@@ -150,3 +151,43 @@ def test_parecido_de_nombres_de_sociedad():
     assert L.sociedad_probable('CIA ENERGETICA DEL SUR SL', socs) == SOC_B['nif']    # «CIA»
     assert L.sociedad_probable(SOC_A['nif'], socs) == SOC_A['nif']                     # por NIF
     assert L.sociedad_probable('OTRA EMPRESA, S.A.', socs) is None
+
+
+@pytest.mark.parametrize('titulo, esperado', [
+    ('N.I.F.', 'nif'), ('NºFact.', 'n fact'), ('%IVA', '% iva'), ('Base I.V.A.', 'base iva'), ('Base 21%', 'base 21 %'),
+    ('Fecha de expedición de la factura', 'fecha expedicion factura'), ('Fecha\nExpedición', 'fecha expedicion'),
+])
+def test_titulos_de_columna_normalizados(titulo, esperado):
+    assert L.norm_cab(titulo) == esperado
+
+
+@pytest.mark.parametrize('texto, libro', [
+    ('Factura de venta', 'E'), ('IVA soportado', 'R'), ('Invoice', 'E'), ('Credit Memo', 'E'), ('Bill', 'R'),
+    ('Bill Credit', 'R'), ('Purchase Invoice', 'R'), ('Sales Invoice Book', 'E'), ('EXPEDIDAS', 'E'),
+    ('RECIBIDAS_GASTOS', 'R'), ('Book of Issued and Received Invoices', None), ('Factura', None), ('1', None),
+])
+def test_libro_segun_el_texto(texto, libro):
+    assert L.libro_de_texto(texto) == libro
+
+
+def test_fechas_sin_anio_y_mes_dia_anio():
+    assert L.fecha('11/26/2026', us=True) == date(2026, 11, 26)
+    assert L.fecha('03/11/2026', us=True) == date(2026, 3, 11)
+    assert L.fecha('21/06', sin_anio=lambda d, m: date(2026, m, d)) == date(2026, 6, 21)
+    assert L.fecha("'26/11/2026") == date(2026, 11, 26)
+
+
+def test_numeros_e_importes_de_netsuite_y_sap():
+    assert L.sin_tipo_documento('Invoice #FV26-0101') == 'FV26-0101'
+    assert L.sin_tipo_documento('Bill Credit #TV-2026/4502-R') == 'TV-2026/4502-R'
+    assert L.sin_tipo_documento('FV26-0101') == 'FV26-0101'
+    assert L.importe("'-262.50") == -262.5 and L.importe('1.250,00-') == -1250.0
+
+
+def test_autorrepercusion_en_emitidas_se_quita():
+    comun = {'nif_tit': SOC_A['nif'], 'nif': 'DE123456789', 'base': 5000.0, 'cuota': 1050.0}
+    rec = dict(comun, libro='R', norm='2026IE0077', numero_alt='5100000003')
+    emi = dict(comun, libro='E', norm='5100000003', numero_alt='2026-IE-0077')
+    venta = dict(comun, libro='E', norm='FV260101', numero_alt='', nif=CLI)
+    quedan, quitadas = L.quitar_autorrepercutidas([rec, emi, venta])
+    assert quedan == [rec, venta] and quitadas == {SOC_A['nif']: 1}
