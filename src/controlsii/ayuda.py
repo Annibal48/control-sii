@@ -51,6 +51,7 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 [bold]Descarga automática[/]            cada cuánto se descarga sola y si te avisa al terminar.
 [bold]Volver a configurar[/]            cambia carpetas o sociedades.
 [bold]Ayuda[/]                          esta pantalla.
+[bold]Enviar un problema[/]             si algo no funciona: un informe con los datos tapados, desde tu correo.
 
 El menú está siempre a la izquierda. Muévete con ↑ ↓ (a la derecha ves qué hace cada opción) y pulsa Intro, o haz clic con el ratón. Esc vuelve al menú, F1 abre la ayuda y q cierra el programa.
 Comparar, Cruce intragrupo, Excel por periodos, Descarga automática y Volver a configurar hacen preguntas, y se contestan aquí mismo:
@@ -114,7 +115,10 @@ no va a estarlo, quítala en «Volver a configurar».
 [bold]Una factura sale fuera de plazo y sí se envió[/]: revisa el nº de factura: se compara sin espacios ni
 signos, pero tiene que ser el mismo número.
 
-[bold]Actualizar[/]: al abrir el programa te avisa si hay versión nueva. También: control-sii actualizar."""),
+[bold]Actualizar[/]: al abrir el programa te avisa si hay versión nueva. También: control-sii actualizar.
+
+[bold]Si nada de esto lo resuelve[/]: elige «Enviar un problema» en el menú. Prepara un informe con los datos de las
+sociedades tapados, te lo enseña y lo abre en tu correo para que lo envíes tú."""),
 
         ('Ver la guía completa en internet', None),
     ]

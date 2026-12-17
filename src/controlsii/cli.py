@@ -179,6 +179,11 @@ def cmd_intragrupo(a):
     return 0
 
 
+def cmd_problema(a):
+    from controlsii import problema
+    return problema.enviar(C.cargar())
+
+
 def cmd_actualizar(a):
     from controlsii import actualizar
     ui.titulo('Buscar actualizaciones')
@@ -316,6 +321,7 @@ def menu(clasico=False):
         ('Cambiar la descarga automática', lambda: cmd_programar(None)),
         ('Volver a configurar', lambda: cmd_configurar(argparse.Namespace(sin_descarga=True))),
         ('Ayuda', lambda: cmd_ayuda(None)),
+        ('Enviar un problema', lambda: cmd_problema(None)),
         ('Salir', None),
     ]
     grupos = {0: 'Trabajo', 3: 'Consultar', 6: 'Ajustes', 8: ''}
@@ -369,17 +375,24 @@ def main(argv=None):
     sp.add_parser('estado', help='resumen de la configuración')
     sp.add_parser('abrir', help='abrir la carpeta de descargas')
     sp.add_parser('ayuda', help='ayuda para usar el programa')
+    sp.add_parser('problema', help='preparar un informe de un problema (con los datos tapados) y abrirlo en tu correo')
     sp.add_parser('desinstalar', help='quitar la descarga automática y explicar cómo desinstalar')
     a = ap.parse_args(argv)
     try:
         if not a.cmd:
             return sys.exit(menu(a.clasico))
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
-             'extraer': cmd_extraer, 'intragrupo': cmd_intragrupo,
+             'extraer': cmd_extraer, 'intragrupo': cmd_intragrupo, 'problema': cmd_problema,
              'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
              'ayuda': cmd_ayuda}[a.cmd]
         sys.exit(f(a) or 0)
+    except Exception as e:  # noqa: BLE001 - un fallo inesperado: se guarda el detalle para «Enviar un problema»
+        from controlsii import problema
+        problema.registrar_error(e)
+        ui.error('Algo ha fallado: %s' % ui.escape(str(e) or type(e).__name__))
+        ui.info('Puedes avisar con «control-sii problema»: el detalle va en el informe.')
+        sys.exit(1)
     except (KeyboardInterrupt, EOFError):
         ui.texto()
         ui.aviso('Cancelado. Puedes volver a empezar cuando quieras.')

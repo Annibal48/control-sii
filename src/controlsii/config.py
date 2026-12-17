@@ -36,6 +36,7 @@ def nueva():
         'rutas': {'descargas_aeat': '', 'libros_contables': '', 'informes': '', 'logs': 'logs'},
         'programacion': {'frecuencia': 'manual'},
         'aviso': 'siempre',  # notificación de Windows tras la descarga automática: siempre, incidencias o nunca
+        'soporte': '',  # correo para «Enviar un problema»; vacío = el de problema.SOPORTE
         'revisar_meses': 1,
         'revision_profunda_meses': 12,
         'meses_proveedores': 12,

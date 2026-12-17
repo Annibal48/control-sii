@@ -48,6 +48,7 @@ MENU = [
     ('programar', 'Descarga automática'),
     ('configurar', 'Volver a configurar'),
     ('ayuda', 'Ayuda'),
+    ('problema', 'Enviar un problema'),
     ('-', ''),
     ('salir', 'Salir'),
 ]
@@ -59,6 +60,7 @@ FLUJOS = {
     'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
     'extraer': lambda: cli.cmd_extraer(argparse.Namespace(desde=None)),
     'intragrupo': lambda: cli.cmd_intragrupo(argparse.Namespace(desde=None)),
+    'problema': lambda: cli.cmd_problema(None),
     'programar': lambda: cli.cmd_programar(None),
     'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
 }
@@ -188,6 +190,20 @@ def _ficha(clave, cfg, descargando=False):
         ui.texto('Repasa los pasos del asistente. Cada pregunta trae tu respuesta actual: Intro la mantiene.')
         ui.texto()
         ui.info('Intro para empezar. Esc cancela: lo que ya estuviera guardado se mantiene')
+    elif clave == 'problema':
+        from controlsii import problema
+        ui.titulo('Enviar un problema', 'Si algo no funciona, prepara un informe y lo abre en tu correo')
+        ui.texto()
+        ui.texto('Te pide que cuentes qué ha pasado y prepara un informe con la versión, el Windows, el último error '
+                 'y el registro de la última descarga. Los NIF, los nombres de las sociedades, los correos y tu usuario '
+                 'de Windows van tapados.')
+        ui.texto()
+        ui.texto('Antes de enviarlo lo ves entero. Se abre en tu correo (Outlook con el informe adjunto) y lo envías '
+                 'tú: nada se manda solo.')
+        ui.texto()
+        ui.campos([('Se envía a', ui.escape(problema.destino(cfg)))])
+        ui.texto()
+        ui.info('Intro para empezar. Esc cancela')
     elif clave == 'salir':
         ui.titulo('Salir', 'Cierra Control SII')
         ui.texto()
@@ -661,8 +677,11 @@ class ControlSII(App):
                 estado = 'cancelado'
             except Exception as e:  # noqa: BLE001 - que un fallo no cierre la pantalla completa
                 estado = 'error'
+                from controlsii import problema
+                problema.registrar_error(e)
                 try:
                     ui.error(f'Algo ha fallado: {e}')
+                    ui.info('Puedes avisar con «Enviar un problema», en el menú: el detalle va en el informe.')
                 except Cancelado:
                     pass
         try:
@@ -852,6 +871,8 @@ class ControlSII(App):
             cod, otras = D.lanzar(args, env, lambda e: self.call_from_thread(self._evento, e))
             res = D.cerrar(cfg, profunda)
         except Exception as e:  # noqa: BLE001
+            from controlsii import problema
+            problema.registrar_error(e)
             otras = [f'No se ha podido lanzar la descarga: {e}']
         self.call_from_thread(self._fin_descarga, cfg, res, otras)
 

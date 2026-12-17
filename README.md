@@ -141,6 +141,8 @@ También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--
 
 ## Preguntas frecuentes
 
+**Algo no funciona y no sé por qué.** Elige **Enviar un problema** en el menú. Te pide que cuentes qué ha pasado y prepara un informe con la versión, el Windows, el último error y el registro de la última descarga, con los NIF, los nombres de las sociedades, los correos y tu usuario de Windows tapados. Te lo enseña entero y lo abre en tu correo (en Outlook, con el informe adjunto) para que lo envíes tú: nada se manda solo. La dirección se puede cambiar al enviarlo y se recuerda.
+
 **Dice «no está en el SII».** La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
 
 **Dice «sin certificado».** El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas un gestor de certificados, ábrelo antes de la hora de la descarga.
@@ -176,6 +178,6 @@ También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--
   - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
   - Los libros contables se leen con tope de tamaño, filas y columnas.
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13).
-- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | actualizar | certificados | programar | estado | abrir | desinstalar]`.
+- Comandos: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.
