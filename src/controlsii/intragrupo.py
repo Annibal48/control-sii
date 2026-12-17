@@ -200,9 +200,9 @@ def _procedencia(wb, op, cuenta, anuladas, avs, ctl, grupo):
     INF._impresion(ws, 3, 6)
 
 
-def ejecutar_cruce(cfg, op, ruta=None, al_paso=None):
-    """op: desde y hasta (date), texto_desde y texto_hasta. Devuelve (ruta o None, cuenta por resultado, filas del
-    resumen por pareja, avisos)."""
+def calcular(cfg, op, al_paso=None):
+    """El cruce, sin escribir nada. op: desde y hasta (date). Devuelve un diccionario con pares, cuenta (por resultado),
+    parejas (resumen por pareja), avisos, revisar y cuadran (filas como en el Excel), anuladas, ctl y grupo."""
     grupo = {s['nif'] for s in cfg.get('sociedades') or []}
     if len(grupo) < 2:
         raise ValueError('El cruce intragrupo necesita al menos dos sociedades configuradas.')
@@ -217,18 +217,19 @@ def ejecutar_cruce(cfg, op, ruta=None, al_paso=None):
     cuenta = Counter(p[0] for p in pares)
     avs = X.avisos({'nifs': None, 'libros': 'ambos', 'por': 'expedicion', 'desde': op['desde'], 'hasta': op['hasta']},
                    ctl, cfg, {'emitidas': {e['titular'] for e in emitidas}, 'recibidas': {r['titular'] for r in recibidas}})
-    res_par = resumen_parejas(pares, nombres)
-    if not pares:
-        return None, cuenta, res_par, avs
-    if al_paso:
-        al_paso('Escribiendo el Excel (%d facturas)…' % len(pares))
     orden = {k: i for i, k in enumerate(ORDEN)}
     clave = lambda p: (orden[p[0]], _pareja(p), (p[1] or p[2])['fecha'] or date.min)  # noqa: E731
-    revisar = [_fila(p, nombres, ctl) for p in sorted(pares, key=clave) if p[0] != CUADRA]
-    cuadran = [_fila(p, nombres, ctl)[:14] for p in sorted(pares, key=clave) if p[0] == CUADRA]
+    return {'pares': pares, 'cuenta': cuenta, 'parejas': resumen_parejas(pares, nombres), 'avisos': avs,
+            'revisar': [_fila(p, nombres, ctl) for p in sorted(pares, key=clave) if p[0] != CUADRA],
+            'cuadran': [_fila(p, nombres, ctl)[:14] for p in sorted(pares, key=clave) if p[0] == CUADRA],
+            'anuladas': an_e + an_r, 'ctl': ctl, 'grupo': grupo}
 
+
+def escribir(cfg, op, calc, ruta=None):
+    """El Excel del cruce ya calculado (texto_desde y texto_hasta de op, para el nombre). Devuelve su ruta."""
+    res_par, revisar, cuadran = calc['parejas'], calc['revisar'], calc['cuadran']
     wb = Workbook()
-    _procedencia(wb, op, cuenta, an_e + an_r, avs, ctl, grupo)
+    _procedencia(wb, op, calc['cuenta'], calc['anuladas'], calc['avisos'], calc['ctl'], calc['grupo'])
     INF._hoja(wb, 'Por pareja', ['Emisor', 'Receptor', 'Emitidas', 'Base emitida', 'Recibidas', 'Base recibida',
                                  'Diferencia base', 'Cuota emitida', 'Cuota recibida', 'Diferencia cuota', 'Cuadran',
                                  'Con diferencias', 'Solo emitidas', 'Solo recibidas'],
@@ -253,7 +254,18 @@ def ejecutar_cruce(cfg, op, ruta=None, al_paso=None):
         base, ext = os.path.splitext(ruta)
         ruta = '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
         wb.save(ruta)
-    return ruta, cuenta, res_par, avs
+    return ruta
+
+
+def ejecutar_cruce(cfg, op, ruta=None, al_paso=None):
+    """Calcula y escribe el Excel. Devuelve (ruta o None si no hay facturas, cuenta por resultado, filas del resumen
+    por pareja, avisos)."""
+    calc = calcular(cfg, op, al_paso)
+    if not calc['pares']:
+        return None, calc['cuenta'], calc['parejas'], calc['avisos']
+    if al_paso:
+        al_paso('Escribiendo el Excel (%d facturas)…' % len(calc['pares']))
+    return escribir(cfg, op, calc, ruta), calc['cuenta'], calc['parejas'], calc['avisos']
 
 
 def preguntar(cfg):

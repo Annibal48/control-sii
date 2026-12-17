@@ -185,3 +185,140 @@ def test_la_pantalla_no_mete_html_propio():
     assert 'app.js' in pagina and 'app.css' in pagina and 'http' not in pagina.replace('http-equiv', '')
     for f in ('index.html', 'app.css', 'app.js'):
         assert os.path.isfile(os.path.join(WEB, f))
+
+
+# ------------------------------------------------------------------ fase 2: datos, cruces y sociedades
+def _consolidado(tmp_path):
+    """Configuración con dos sociedades y su consolidado (emitidas y recibidas) inventado."""
+    from sii_consolidado import CAB_EMI, CAB_REC
+    cfg = C.nueva()
+    cfg['carpeta_datos'] = str(tmp_path / 'datos')
+    cfg['sociedades'] = [{'nif': 'B00000001', 'nombre': 'EMPRESA UNO, S.L.', 'carpeta': '1. EMPRESA UNO'},
+                         {'nif': 'B00000002', 'nombre': 'EMPRESA DOS, S.L.', 'carpeta': '2. EMPRESA DOS'}]
+    _, cfg['rutas'] = C.preparar_carpeta(cfg['carpeta_datos'])
+    cfg['rutas']['logs'] = str(tmp_path / 'logs')
+    cons = os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO)
+    escribir_csv(os.path.join(cons, 'SII_Sociedades.csv'), C.CAB_SOCIEDADES, [
+        ['B00000001', 'EMPRESA UNO, S.L.', '1', '2026/03', '', '01/04/2026', '2026/03', '', '01/04/2026'],
+        ['B00000002', 'EMPRESA DOS, S.L.', '2', '2026/03', '', '01/04/2026', '2026/03', '', '01/04/2026']])
+
+    def fila(cab, **v):
+        return [str(v.get(c, '')) for c in cab]
+    emi = [fila(CAB_EMI, ID='E1', Sociedad='EMPRESA UNO, S.L.', NIF_Titular='B00000001', Ejercicio='2026', Periodo='01',
+                Num_Factura='F-1', Num_Factura_Norm='F1', Fecha_Expedicion='2026-01-10', Contraparte_ID='B00000002',
+                Contraparte_Nombre='EMPRESA DOS, S.L.', Tipo_Factura='F1', Base_Total='100.0', Cuota_Repercutida='21.0',
+                Total_Factura='121.0', Estado='Correcta'),
+           fila(CAB_EMI, ID='E2', Sociedad='EMPRESA UNO, S.L.', NIF_Titular='B00000001', Ejercicio='2026', Periodo='02',
+                Num_Factura='F-2', Num_Factura_Norm='F2', Fecha_Expedicion='2026-02-10', Contraparte_ID='A10000022',
+                Contraparte_Nombre='Suministros Ruiz S.A.', Tipo_Factura='F1', Base_Total='50.0', Cuota_Repercutida='10.5',
+                Total_Factura='60.5', Estado='Anulada')]
+    rec = [fila(CAB_REC, ID='R1', Sociedad='EMPRESA DOS, S.L.', NIF_Titular='B00000002', Ejercicio='2026', Periodo='01',
+                Num_Factura='F-1', Num_Factura_Norm='F1', Fecha_Expedicion='2026-01-10', Contraparte_ID='B00000001',
+                Contraparte_Nombre='EMPRESA UNO, S.L.', Tipo_Factura='F1', ISP='N', Base_Total='100.0',
+                Cuota_Soportada='19.0', Total_Factura='119.0', Estado='Correcta')]
+    escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
+    escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
+    C.guardar(cfg)
+    return C.cargar()
+
+
+def test_datos_descargados_con_filtros(tmp_path):
+    _consolidado(tmp_path)
+    a = A.Api()
+    o = a.opciones_datos()
+    assert o['ok'] and [s['nif'] for s in o['sociedades']] == ['B00000001', 'B00000002'] and o['hasta'] == '2026/03'
+    r = a.facturas({'libro': 'emitidas', 'desde': '2026/01', 'hasta': '2026/03'})
+    assert r['ok'] and r['total'] == 2 and r['anuladas'] == 1
+    assert r['suma'] == {'base': 100.0, 'cuota': 21.0, 'total': 121.0}  # la anulada no suma
+    f = r['filas'][0]
+    assert (f['fecha'], f['num'], f['nombre'], f['estado'], f['clase']) == ('10/01/2026', 'F-1', 'EMPRESA DOS, S.L.', 'Correcta', 'p-ok')
+    assert r['filas'][1]['estado'] == 'Anulada'
+    assert a.facturas({'libro': 'ambos', 'desde': '2026', 'hasta': '2026', 'busca': 'ruiz'})['total'] == 1
+    assert a.facturas({'libro': 'ambos', 'desde': '2026', 'hasta': '2026', 'busca': 'F-1'})['total'] == 2  # nº de factura
+    assert a.facturas({'libro': 'recibidas', 'nif': 'B00000001', 'desde': '2026', 'hasta': '2026'})['total'] == 0
+    assert a.facturas({'libro': 'emitidas', 'desde': '2026/02', 'hasta': '2026/02', 'por': 'expedicion'})['total'] == 1
+    assert a.facturas({'libro': 'emitidas', 'desde': '2026/13', 'hasta': '2026'})['ok'] is False
+    assert a.facturas({'libro': 'otro', 'desde': '2026', 'hasta': '2026'})['ok'] is False
+    assert len(a.facturas({'libro': 'ambos', 'desde': '2026', 'hasta': '2026'}, limite=1)['filas']) == 1
+
+
+def test_exportar_lo_que_se_ve(tmp_path):
+    from openpyxl import load_workbook
+    cfg = _consolidado(tmp_path)
+    a = A.Api()
+    r = a.exportar({'libro': 'ambos', 'desde': '2026/01', 'hasta': '2026/03', 'busca': 'F-1'}, desglose=False)
+    assert r['ok'] and r['facturas'] == 2 and os.path.isfile(r['ruta'])
+    wb = load_workbook(r['ruta'])
+    assert wb.sheetnames == ['Procedencia', 'Resumen', 'Emitidas', 'Recibidas']
+    proc = ' '.join(str(c.value) for f in wb['Procedencia'].iter_rows() for c in f if c.value)
+    assert 'Búsqueda' in proc and 'F-1' in proc
+    assert a.exportar({'libro': 'emitidas', 'desde': '2020', 'hasta': '2020'})['ok'] is False
+    # abrir: solo Excel de las carpetas del programa
+    assert a.abrir(r['ruta']) is True
+    otro = tmp_path / 'fuera.xlsx'
+    otro.write_bytes(b'x')
+    assert a.abrir(str(otro)) is False and a.abrir(r'C:\Windows\notepad.exe') is False and a.abrir(None) is False
+    assert os.path.dirname(r['ruta']) == cfg['rutas']['informes']
+
+
+def test_cruce_intragrupo_en_la_ventana(tmp_path):
+    _consolidado(tmp_path)
+    a = A.Api()
+    r = a.intragrupo('2026/01', '2026/03')
+    json.dumps(r)
+    assert r['ok'] and r['total'] == 1 and r['cuenta']['Importe distinto'] == 1 and os.path.isfile(r['ruta'])
+    x = r['revisar'][0]
+    assert (x['resultado'], x['num_e'], x['num_r'], x['fecha_e'], x['dif']) == ('Importe distinto', 'F-1', 'F-1', '10/01/2026', 2.0)
+    assert r['parejas'][0]['emisor'] == 'EMPRESA UNO, S.L.' and r['parejas'][0]['dif_cuota'] == 2.0
+    assert a.intragrupo('2020', '2020') == {'ok': True, 'total': 0, 'avisos': a.intragrupo('2020', '2020')['avisos']}
+    assert 'No entiendo las fechas' in a.intragrupo('2026/13', '2026')['mensaje']
+    assert 'anterior' in a.intragrupo('2026/03', '2026/01')['mensaje']
+
+
+def test_ultima_comparacion(tmp_path):
+    cfg = _consolidado(tmp_path)
+    a = A.Api()
+    assert a.comparacion() == {'hay': False}
+    os.makedirs(cfg['rutas']['logs'], exist_ok=True)
+    ruta = os.path.join(cfg['rutas']['logs'], 'ultimo_cruce.json')
+    with open(ruta, 'w', encoding='utf-8') as f:  # resumen de una versión anterior, sin «incidencias»
+        json.dump({'fecha': '2026-12-01', 'excel': 'x.xlsx', 'totales': {'facturas': 5, 'ok': 3, 'fuera_de_plazo': 1,
+                   'importe_distinto': 1}, 'fuera_de_plazo': [['EMPRESA UNO, S.L.', 'Emitidas', 'N1', '2026-11-03', 121.0]],
+                   'importe_distinto': [['EMPRESA UNO, S.L.', 'Recibidas', 'N2', 'cuota distinta']]}, f)
+    c = a.comparacion()
+    assert c['hay'] and c['fecha'] == '01/12/2026' and [x['tipo'] for x in c['incidencias']] == ['fuera_de_plazo', 'importe_distinto']
+    assert c['incidencias'][0]['fecha'] == '03/11/2026'
+
+
+def test_el_resumen_de_la_comparacion_lleva_todas_las_incidencias(tmp_path):
+    from controlsii import informe as INF
+    soc = [{'nif': 'B00000001', 'nombre': 'EMPRESA UNO, S.L.'}]
+    base = dict(nif_tit='B00000001', libro='R', fecha=date(2026, 11, 3), nombre='Proveedor', total=121.0, detalle='d')
+    res = [dict(base, numero='N1', resultado='Pendiente (en plazo)'), dict(base, numero='N2', resultado='OK'),
+           dict(base, numero='N3', resultado='FUERA DE PLAZO')]
+    solo = [{'NIF_Titular': 'B00000001', 'libro': 'E', 'Num_Factura': 'S1', 'fexp': date(2026, 11, 5), 'total': 50.0,
+             'Contraparte_Nombre': 'Cliente'}]
+    prov = [{'nif_t': 'B00000001', 'Proveedor': 'Otro', 'num': 'P1', 'fexp': date(2026, 11, 6), 'total': 10.0,
+             'dias': 3, 'resultado': 'NO LA TENEMOS'}]
+    d = INF.resumen_json(str(tmp_path / 'r.json'), res, solo, prov, soc, [], date(2026, 12, 16), 'x.xlsx')
+    tipos = [(x['tipo'], x['numero']) for x in d['incidencias']]
+    assert tipos == [('pendientes_en_plazo', 'N1'), ('fuera_de_plazo', 'N3'), ('solo_en_sii', 'S1'),
+                     ('proveedores_no_tenemos', 'P1')]
+    assert d['incidencias'][0]['sociedad'] == 'EMPRESA UNO, S.L.' and d['incidencias'][2]['libro'] == 'Emitidas'
+
+
+def test_sociedades_y_certificados(tmp_path, monkeypatch):
+    from controlsii import certificados as CERT
+    _consolidado(tmp_path)
+    hoy = date.today()
+    certs = [{'nif': 'B00000001', 'nombre': 'EMPRESA UNO', 'titular': '', 'hasta': date(hoy.year + 1, 3, 1),
+              'desde': date(hoy.year - 1, 1, 1), 'dias': 400, 'vigente': True, 'huella': 'h1', 'subject': 'x'},
+             {'nif': 'B00000009', 'nombre': 'OTRA SOCIEDAD', 'titular': '', 'hasta': date(hoy.year + 1, 6, 1),
+              'desde': date(hoy.year - 1, 1, 1), 'dias': 500, 'vigente': True, 'huella': 'h9', 'subject': 'y'}]
+    monkeypatch.setattr(CERT, 'listar', lambda: (certs, None))
+    r = A.Api().sociedades()
+    json.dumps(r)
+    uno, dos = r['filas']
+    assert uno['cert']['estado'] == 'ok' and uno['rec'] == '2026/03' and dos['cert']['estado'] == 'sin'
+    assert uno['sii']['texto'] == 'Sin descargar'
+    assert [o['nif'] for o in r['otros']] == ['B00000009']

@@ -27,6 +27,8 @@ COLORES = {'OK': 'E8F1EA', 'Importe distinto': 'FBEBDD', 'FUERA DE PLAZO': 'F6D5
 LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
 ORDEN = ['OK', 'Importe distinto', 'Pendiente (en plazo)', 'FUERA DE PLAZO', 'En el SII solo anulada']
 FILA_CAB = 6
+_TIPO = {'Importe distinto': 'importe_distinto', 'Pendiente (en plazo)': 'pendientes_en_plazo',
+         'FUERA DE PLAZO': 'fuera_de_plazo', 'En el SII solo anulada': 'fuera_de_plazo'}
 
 
 def _f(size=9, bold=False, italic=False, color=TINTA):
@@ -242,7 +244,18 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):
                           for r in res if r['resultado'] == 'Importe distinto'][:200],
         proveedores_no_tenemos=[[nom.get(p['nif_t']), p['Proveedor'], p['num'], str(p['fexp']), p['total'], p['dias']]
                                 for p in faltan][:300],
-        ficheros=[{k: v for k, v in f.items()} for f in ficheros])
+        ficheros=[{k: v for k, v in f.items()} for f in ficheros],
+        # para la ventana: todas las incidencias con los mismos campos
+        incidencias=[OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']),
+                                 libro=LIBRO[r['libro']], numero=r['numero'], fecha=str(r['fecha'] or ''),
+                                 contraparte=r.get('nombre') or '', total=r['total'], detalle=r.get('detalle') or '')
+                     for r in res if r['resultado'] != 'OK'][:1000]
+        + [OrderedDict(tipo='solo_en_sii', sociedad=nom.get(r['NIF_Titular']), libro=LIBRO[r['libro']],
+                       numero=r['Num_Factura'], fecha=str(r['fexp'] or ''), contraparte=r.get('Contraparte_Nombre') or '',
+                       total=r['total'], detalle='Está en el SII y no en el libro de esos meses') for r in solo_sii][:500]
+        + [OrderedDict(tipo='proveedores_no_tenemos', sociedad=nom.get(p['nif_t']), libro='Recibidas',
+                       numero=p['num'], fecha=str(p['fexp'] or ''), contraparte=p['Proveedor'], total=p['total'],
+                       detalle='El proveedor la ha declarado y no está ni en el SII ni en el libro') for p in faltan][:500])
     with open(ruta, 'w', encoding='utf-8') as fh:
         json.dump(d, fh, ensure_ascii=False, indent=1, default=str)
     return d

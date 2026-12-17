@@ -28,13 +28,17 @@ function svg(d, tam = 16) {
   return s;
 }
 function html(cadena) { const d = el('div'); d.innerHTML = cadena; return d; }  // solo para el HTML de Rich
+const fmt = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eur = (x) => (x === null || x === undefined || x === '' ? '' : fmt.format(Number(x)) + ' €');
+const ent = (n) => new Intl.NumberFormat('es-ES').format(n);
+const punto = (clase) => el('span', { class: 'punto ' + clase });
 
 const ICONOS = {
   inicio: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
   descargar: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3',
   comparar: 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
   intragrupo: 'M7 7h10M7 7l3-3M7 7l3 3M17 17H7m10 0-3-3m3 3-3 3',
-  extraer: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 10h18M9 10v10',
+  datos: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 10h18M9 10v10',
   sociedades: 'M5 3h14v18H5zM9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1',
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
@@ -45,8 +49,8 @@ const ICONOS = {
 // [clave, texto, tipo]: vista (pantalla propia), flujo (preguntas), texto (solo lectura), accion
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
-               ['comparar', 'Comparar con mi contabilidad', 'flujo'], ['intragrupo', 'Cruce intragrupo', 'flujo']]],
-  ['Consultar', [['extraer', 'Excel por periodos', 'flujo'], ['sociedades', 'Sociedades y certificados', 'texto'],
+               ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
+  ['Consultar', [['datos', 'Datos descargados', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
   ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'flujo'],
                ['ayuda', 'Ayuda', 'texto'], ['problema', 'Enviar un problema', 'flujo']]],
@@ -55,30 +59,45 @@ const TITULOS = {
   inicio: ['Inicio', 'Qué tienes descargado de cada sociedad'],
   descargar: ['Descargar de Hacienda', 'Pide a la AEAT los meses pendientes de todas las sociedades'],
   comparar: ['Comparar con mi contabilidad', 'Cruza el SII con tu libro de IVA y te dice qué revisar'],
-  intragrupo: ['Cruce intragrupo', 'Lo emitido entre sociedades del grupo frente a lo recibido'],
-  extraer: ['Excel por periodos', 'Las facturas del SII que te pidan (una auditoría, una inspección)'],
-  sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad y hasta cuándo vale'],
+  intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
+  datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
+  sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'Cambia la carpeta de datos o las sociedades'],
   ayuda: ['Ayuda', 'Lo básico para usarlo'],
   problema: ['Enviar un problema', 'Prepara un informe con los datos tapados y lo abre en tu correo'],
+  extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
 };
 const ESTADOS = {  // estado del motor -> [texto, clase del punto]
   'OK': ['Correcta', 'p-ok'], 'NO ESTA EN EL SII': ['Fuera del SII', 'p-gris'], 'CON ERRORES': ['Con avisos', 'p-aviso'],
   'ERROR': ['Con error', 'p-mal'], 'SIN CERTIFICADO': ['Sin certificado', 'p-mal'],
 };
+const TIPOS_COMP = [  // [clave del resumen, texto, clase]
+  ['fuera_de_plazo', 'Fuera de plazo', 'p-mal'], ['importe_distinto', 'Importe distinto', 'p-aviso'],
+  ['pendientes_en_plazo', 'Pendiente en plazo', 'p-curso'], ['solo_en_sii', 'Solo en el SII', 'p-gris'],
+  ['proveedores_no_tenemos', 'Proveedor que no tenemos', 'p-prov'],
+];
+const TIPOS_INTRA = [
+  ['Importe distinto', 'p-aviso'], ['Solo emitida', 'p-mal'], ['Solo recibida', 'p-prov'], ['Número distinto', 'p-curso'],
+  ['Fecha distinta', 'p-gris'],
+];
 
 const estado = {
   vista: 'inicio', datos: null, textos: {},
   descarga: { corriendo: false, n: 0, hechas: 0, filas: new Map(), orden: [], notas: [], html: '', actual: null },
   flujo: null,  // {clave, html, spec, fin, ocupado}
+  opciones: null,  // sociedades y fechas propuestas
+  df: null, dr: null, dcargando: false, dexportando: false, ddesglose: false, davisos: [],  // datos descargados
+  intra: { desde: '', hasta: '', r: null, filtro: 'todas', cargando: false, todas: false },
+  comp: null, compFiltro: 'todas',
+  socs: null,
 };
 
 // ------------------------------------------------------------------ avisos
 let reloj;
 cs.aviso = (texto) => {
   const a = $('#aviso'); a.textContent = texto; a.classList.add('visible');
-  clearTimeout(reloj); reloj = setTimeout(() => a.classList.remove('visible'), 5000);
+  clearTimeout(reloj); reloj = setTimeout(() => a.classList.remove('visible'), 6000);
 };
 
 // ------------------------------------------------------------------ menú
@@ -104,8 +123,8 @@ async function ir(clave, tipo) {
     cs.aviso('Termina o cancela «' + TITULOS[estado.flujo.clave][0] + '» antes de abrir otra cosa');
     return;
   }
+  if (estado.flujo && estado.flujo.clave === clave && !estado.flujo.fin) { estado.vista = 'flujo'; pintar(); return; }
   if (tipo === 'flujo') {
-    if (estado.flujo && estado.flujo.clave === clave && !estado.flujo.fin) { estado.vista = 'flujo'; pintar(); return; }
     const r = await api().flujo(clave);
     if (!r.ok) { cs.aviso(r.mensaje); return; }
     estado.flujo = { clave, html: '', spec: null, fin: null, ocupado: true };
@@ -115,12 +134,16 @@ async function ir(clave, tipo) {
     estado.vista = clave;
     if (tipo === 'texto') cargarTexto(clave);
     if (clave === 'inicio') cargarInicio();
+    if (clave === 'datos') prepararDatos();
+    if (clave === 'intragrupo') prepararIntra();
+    if (clave === 'comparar') cargarComparacion();
+    if (clave === 'sociedades' && !estado.socs) cargarSociedades();
   }
   pintar();
   $('#contenido').focus();
 }
 
-// ------------------------------------------------------------------ pintar
+// ------------------------------------------------------------------ piezas comunes
 function cabecera(clave) {
   const [t, s] = TITULOS[clave] || [clave, ''];
   return el('div', { class: 'cabecera' }, el('div', {}, el('h1', { text: t }), el('p', { class: 'sub', text: s })));
@@ -130,11 +153,10 @@ function pintar() {
   pintarMenu();
   const c = $('#contenido'); c.replaceChildren();
   const v = estado.vista;
-  if (v === 'inicio') c.append(cabecera('inicio'), vistaInicio());
-  else if (v === 'descargar') c.append(cabecera('descargar'), vistaDescarga());
-  else if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
-  else if (v === 'sociedades') c.append(cabecera(v), estado.textos[v] ? el('pre', { class: 'pagina' }, html(estado.textos[v])) : cargando('Buscando los certificados instalados en Windows…'));
-  else if (v === 'ayuda') c.append(cabecera(v), vistaAyuda());
+  const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, comparar: vistaComparar,
+    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda };
+  if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
+  else if (vistas[v]) c.append(cabecera(v), vistas[v]());
 }
 
 function cargando(texto) {
@@ -142,7 +164,21 @@ function cargando(texto) {
     el('div', { class: 'barra-fondo' }, el('div', { class: 'barra indeterminada' })));
 }
 
-// ---- inicio
+function campo(props) { return el('input', Object.assign({ class: 'campo' }, props)); }
+
+// barra apilada + leyenda que filtra. tipos: [[clave, texto, clase]], cuenta: {clave: n}
+function barraYLeyenda(tipos, cuenta, filtro, alElegir) {
+  const total = tipos.reduce((a, [k]) => a + (cuenta[k] || 0), 0);
+  const barra = el('div', { class: 'apilada', role: 'img', 'aria-label': tipos.filter(([k]) => cuenta[k]).map(([k, t]) => cuenta[k] + ' ' + t.toLowerCase()).join(', ') },
+    ...tipos.filter(([k]) => cuenta[k]).map(([k, , clase]) => el('span', { class: 'tramo ' + clase + (filtro !== 'todas' && filtro !== k ? ' apagado' : ''), style: 'flex: ' + cuenta[k] + ' 1 0' })));
+  const ley = el('div', { class: 'leyenda-filtro', role: 'group', 'aria-label': 'Filtrar' },
+    el('button', { class: 'ley', 'aria-pressed': filtro === 'todas' ? 'true' : 'false', onclick: () => alElegir('todas') }, 'Todas ', el('span', { class: 'm cuenta', text: ent(total) })),
+    ...tipos.map(([k, t, clase]) => el('button', { class: 'ley', disabled: !cuenta[k], 'aria-pressed': filtro === k ? 'true' : 'false', onclick: () => alElegir(k) },
+      punto(clase), t + ' ', el('span', { class: 'm cuenta', text: ent(cuenta[k] || 0) }))));
+  return [total ? barra : null, ley];
+}
+
+// ------------------------------------------------------------------ inicio
 async function cargarInicio() {
   estado.datos = await api().inicio();
   $('#version').textContent = 'Versión ' + estado.datos.version;
@@ -158,10 +194,11 @@ function vistaInicio() {
       el('div', {}, el('button', { class: 'btn', onclick: () => ir('configurar', 'flujo') }, 'Configurar Control SII')));
   }
   const iniciales = el('div', { class: 'iniciales', 'aria-hidden': 'true' }, ...'EFMAMJJASOND'.split('').map((x) => el('span', { text: x })));
+  const explica = { ok: 'descargado', ultimo: 'último mes cerrado', falta: 'falta por descargar o cerrar', curso: 'mes en curso', futuro: 'aún no ha llegado', fuera: 'no está en el SII' };
   const filas = d.tiras.map((t) => el('div', { class: 'tira-fila' },
     el('span', { text: t.nombre }),
     el('div', { class: 'tira', role: 'img', 'aria-label': t.texto + ' ' + t.periodo },
-      ...t.celdas.map((c) => el('span', { class: 'casilla ' + c.estado, title: c.periodo + ' · ' + ({ ok: 'descargado', ultimo: 'último mes cerrado', falta: 'falta por descargar o cerrar', curso: 'mes en curso', futuro: 'aún no ha llegado', fuera: 'no está en el SII' })[c.estado] }))),
+      ...t.celdas.map((c) => el('span', { class: 'casilla ' + c.estado, title: c.periodo + ' · ' + explica[c.estado] }))),
     el('span', { class: 'nota' }, t.texto + ' ', el('span', { class: 'm', text: t.periodo }))));
   const leyenda = el('div', { class: 'leyenda' },
     ...[['ok', 'Descargado'], ['ultimo', 'Último mes cerrado'], ['falta', 'Falta'], ['curso', 'Mes en curso'], ['fuera', 'No está en el SII']]
@@ -175,7 +212,8 @@ function vistaInicio() {
   const lateral = el('div', { class: 'col', style: 'flex: 1 1 260px' },
     el('div', { class: 'tarjeta' }, el('div', { class: 'etiqueta', text: 'Última descarga' }),
       el('div', { class: 'm', style: 'font-size: 20px; line-height: 28px; margin-top: 8px', text: u ? u.fecha : 'Ninguna todavía' }),
-      u ? el('div', { style: 'margin-top: 4px; color: var(--texto-2)', text: u.error ? 'No se hizo: ' + u.error : u.resumen }) : null),
+      u ? el('div', { style: 'margin-top: 4px; color: var(--texto-2)', text: u.error ? 'No se hizo: ' + u.error : u.resumen }) : null,
+      el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('datos', 'vista') }, 'Ver los datos')),
     el('div', { class: 'tarjeta' }, el('div', { class: 'etiqueta', text: 'Descarga automática' }),
       el('div', { style: 'font-size: 16px; line-height: 24px; margin-top: 8px', text: d.programa }),
       el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('programar', 'flujo') }, 'Cambiar')),
@@ -183,7 +221,7 @@ function vistaInicio() {
   return el('div', { class: 'fila' }, periodos, lateral);
 }
 
-// ---- descarga
+// ------------------------------------------------------------------ descarga
 async function empezarDescarga() {
   if (estado.descarga.corriendo) return;
   const r = await api().descargar();
@@ -215,6 +253,7 @@ cs.evento = (e) => {
   } else if (t === 'consolidado') d.notas.push('Juntando todas las sociedades en el Excel consolidado…');
   else if (t === 'fin_descarga') {
     d.corriendo = false; d.html = e.html; d.ok = e.ok;
+    estado.socs = null; estado.dr = null;  // lo descargado ha cambiado
     cs.aviso(e.ok ? 'Descarga terminada' : 'La descarga ha terminado con problemas: mira el resultado');
     cargarInicio();
   }
@@ -241,20 +280,251 @@ function vistaDescarga() {
         const f = d.filas.get(nif);
         const [txt, clase] = f.estado === 'curso' ? ['Descargando', 'p-curso'] : (ESTADOS[f.estado] || [f.estado, 'p-gris']);
         return el('tr', {}, el('td', { text: f.nombre }),
-          el('td', {}, el('span', { class: 'estado' }, el('span', { class: 'punto ' + clase }), txt)),
+          el('td', {}, el('span', { class: 'estado' }, punto(clase), txt)),
           el('td', { class: 'm', style: 'font-size: 13px; color: var(--texto-2)', text: f.paso }),
           el('td', { class: 'num', text: String(f.facturas) }), el('td', { class: 'num', style: 'color: var(--texto-2)', text: f.tiempo }));
       }))));
   }
   for (const nota of d.notas.slice(-5)) partes.push(el('div', { class: 'nota', style: 'margin-bottom: 8px', text: nota }));
-  if (d.html) partes.push(el('pre', { class: 'pagina' }, html(d.html)));
+  if (d.html) {
+    partes.push(el('pre', { class: 'pagina' }, html(d.html)));
+    partes.push(el('div', { class: 'botones', style: 'margin-top: 16px' },
+      el('button', { class: 'btn2', onclick: () => ir('datos', 'vista') }, 'Ver los datos'),
+      el('button', { class: 'btn2', onclick: () => ir('comparar', 'vista') }, 'Comparar con mi contabilidad')));
+  }
   if (!d.corriendo && !d.html && !d.orden.length) {
     partes.push(el('div', { class: 'tarjeta', text: 'Se descarga lo que falte de cada sociedad configurada: la primera vez de cada sociedad tarda unos minutos; después, solo los meses pendientes.' }));
   }
   return el('div', {}, ...partes);
 }
 
-// ---- flujos con preguntas
+// ------------------------------------------------------------------ datos descargados
+async function opciones() {
+  if (!estado.opciones) estado.opciones = await api().opciones_datos();
+  return estado.opciones;
+}
+
+async function prepararDatos() {
+  const o = await opciones();
+  if (!o.ok) { cs.aviso(o.mensaje); return; }
+  if (!estado.df) estado.df = { libro: 'emitidas', nif: '', por: 'periodo', desde: o.desde, hasta: o.hasta, busca: '' };
+  if (!estado.dr) buscarDatos();
+  else if (estado.vista === 'datos') pintar();
+}
+
+async function buscarDatos() {
+  estado.dcargando = true; if (estado.vista === 'datos') pintar();
+  const r = await api().facturas(estado.df, 500);
+  estado.dcargando = false;
+  if (!r.ok) { cs.aviso(r.mensaje); estado.dr = estado.dr || { ok: false }; }
+  else estado.dr = r;
+  if (estado.vista === 'datos') pintar();
+}
+
+async function exportarDatos() {
+  estado.dexportando = true; pintar();
+  const r = await api().exportar(estado.df, estado.ddesglose);
+  estado.dexportando = false;
+  if (!r.ok) cs.aviso(r.mensaje);
+  else { estado.davisos = r.avisos || []; cs.aviso('Excel guardado y abierto: ' + ent(r.facturas) + ' facturas, con su hoja de procedencia'); }
+  pintar();
+}
+
+function vistaDatos() {
+  const o = estado.opciones, f = estado.df;
+  if (!o || !f) return cargando('Preparando…');
+  const cambia = (k, v, buscar = true) => { f[k] = v; if (buscar) buscarDatos(); else pintar(); };
+  const seg = el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Libro' },
+    ...[['emitidas', 'Emitidas'], ['recibidas', 'Recibidas'], ['ambos', 'Las dos']].map(([k, t]) =>
+      el('button', { class: 'seg', 'aria-pressed': f.libro === k ? 'true' : 'false', onclick: () => cambia('libro', k) }, t)));
+  const soc = el('select', { class: 'campo', 'aria-label': 'Sociedad', style: 'width: 240px', onchange: (ev) => cambia('nif', ev.target.value) },
+    el('option', { value: '', text: 'Todas las sociedades' }), ...o.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: f.nif === s.nif })));
+  const por = el('select', { class: 'campo', 'aria-label': 'Fecha por la que filtrar', style: 'width: 220px', onchange: (ev) => cambia('por', ev.target.value) },
+    ...[['periodo', 'Por periodo de liquidación'], ['expedicion', 'Por fecha de expedición'], ['presentacion', 'Por registro en el SII']]
+      .map(([k, t]) => el('option', { value: k, text: t, selected: f.por === k })));
+  const enter = (ev) => { if (ev.key === 'Enter') buscarDatos(); };
+  const desde = campo({ value: f.desde, class: 'campo m', style: 'width: 120px', 'aria-label': 'Desde', title: 'Un mes (2026/01), un día (15/01/2026) o un año', oninput: (ev) => { f.desde = ev.target.value; }, onkeydown: enter });
+  const hasta = campo({ value: f.hasta, class: 'campo m', style: 'width: 120px', 'aria-label': 'Hasta', oninput: (ev) => { f.hasta = ev.target.value; }, onkeydown: enter });
+  const busca = campo({ value: f.busca, type: 'search', placeholder: 'Factura, NIF o nombre', style: 'flex: 1 1 200px; width: auto', 'aria-label': 'Buscar', oninput: (ev) => { f.busca = ev.target.value; }, onkeydown: enter });
+  const filtros = el('div', { class: 'filtros' }, seg, soc, por,
+    el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta), busca,
+    el('button', { class: 'btn2', onclick: buscarDatos }, 'Buscar'));
+  const partes = [filtros];
+  const r = estado.dr;
+  if (estado.dcargando && !r) partes.push(cargando('Leyendo las facturas descargadas…'));
+  if (r && r.ok) {
+    const ambos = f.libro === 'ambos', todas = !f.nif;
+    partes.push(el('div', { class: 'resumen-datos' },
+      el('span', { class: 'm' }, ent(r.total) + ' facturas · base ' + eur(r.suma.base) + ' · IVA ' + eur(r.suma.cuota) + ' · total ' + eur(r.suma.total)),
+      r.anuladas ? el('span', { class: 'nota', text: r.anuladas + ' anuladas no suman' }) : null,
+      r.total > r.filas.length ? el('span', { class: 'nota', text: 'Se ven las ' + r.filas.length + ' primeras; el Excel lleva todas' }) : null,
+      estado.dcargando ? el('span', { class: 'nota', text: 'Actualizando…' }) : null));
+    if (r.filas.length) {
+      const cab = [...(ambos ? ['Libro'] : []), 'Fecha', 'Factura', f.libro === 'emitidas' ? 'Cliente' : f.libro === 'recibidas' ? 'Proveedor' : 'Cliente o proveedor', ...(todas ? ['Sociedad'] : []), 'Base', 'IVA', 'Total', 'SII'];
+      const derecha = new Set(['Base', 'IVA', 'Total']);
+      partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+        el('thead', {}, el('tr', {}, ...cab.map((h) => el('th', { text: h, style: derecha.has(h) ? 'text-align: right' : '' })))),
+        el('tbody', {}, ...r.filas.map((x) => el('tr', {},
+          ...(ambos ? [el('td', { text: x.libro })] : []),
+          el('td', { class: 'm', style: 'color: var(--texto-2)', text: x.fecha }),
+          el('td', { class: 'm', text: x.num }),
+          el('td', {}, el('div', { text: x.nombre }), el('div', { class: 'm nota', text: x.nif })),
+          ...(todas ? [el('td', { style: 'color: var(--texto-2)', text: x.sociedad })] : []),
+          el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', style: 'color: var(--texto-2)', text: eur(x.cuota) }),
+          el('td', { class: 'num', style: 'font-weight: 500', text: eur(x.total) }),
+          el('td', {}, el('span', { class: 'estado' }, punto(x.clase), x.estado))))))));
+    } else {
+      partes.push(el('div', { class: 'tarjeta', text: 'Ninguna factura con esos filtros.' }));
+    }
+    partes.push(el('div', { class: 'botones', style: 'margin-top: 16px' },
+      el('button', { class: 'btn', disabled: estado.dexportando || !r.total, onclick: exportarDatos }, estado.dexportando ? 'Preparando el Excel…' : 'Exportar a Excel'),
+      el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: estado.ddesglose, onchange: (ev) => { estado.ddesglose = ev.target.checked; } }), 'Con el desglose por tipo de IVA'),
+      el('span', { class: 'nota', text: 'Lleva una hoja de procedencia: qué se pidió, de qué descarga sale y qué puede faltar.' })));
+    for (const a of estado.davisos) partes.push(el('div', { class: 'nota', style: 'margin-top: 8px' }, punto('p-aviso'), a));
+  }
+  return el('div', { class: 'pila' }, ...partes);
+}
+
+// ------------------------------------------------------------------ cruce intragrupo
+async function prepararIntra() {
+  const o = await opciones();
+  if (o.ok && !estado.intra.desde) { estado.intra.desde = o.desde; estado.intra.hasta = o.hasta; }
+  if (estado.vista === 'intragrupo') pintar();
+}
+
+async function cruzarIntra() {
+  const i = estado.intra;
+  i.cargando = true; pintar();
+  const r = await api().intragrupo(i.desde, i.hasta);
+  i.cargando = false;
+  if (!r.ok) cs.aviso(r.mensaje); else { i.r = r; i.filtro = 'todas'; i.todas = false; }
+  pintar();
+}
+
+function vistaIntra() {
+  const i = estado.intra;
+  const enter = (ev) => { if (ev.key === 'Enter') cruzarIntra(); };
+  const form = el('div', { class: 'tarjeta filtros' },
+    el('label', { class: 'rotulo' }, 'Desde', campo({ value: i.desde, class: 'campo m', style: 'width: 120px', oninput: (ev) => { i.desde = ev.target.value; }, onkeydown: enter })),
+    el('label', { class: 'rotulo' }, 'Hasta', campo({ value: i.hasta, class: 'campo m', style: 'width: 120px', oninput: (ev) => { i.hasta = ev.target.value; }, onkeydown: enter })),
+    el('button', { class: 'btn', disabled: i.cargando, onclick: cruzarIntra }, i.cargando ? 'Cruzando…' : 'Cruzar'),
+    el('span', { class: 'nota', text: 'Por fecha de expedición. Usa lo ya descargado: no consulta a Hacienda.' }));
+  const partes = [form];
+  const r = i.r;
+  if (i.cargando && !r) partes.push(cargando('Emparejando las facturas entre sociedades del grupo…'));
+  if (r && r.total === 0) partes.push(el('div', { class: 'tarjeta', text: 'No hay facturas entre sociedades del grupo en esas fechas.' }));
+  if (r && r.total) {
+    const revisar = r.total - r.cuenta['Cuadra'];
+    const tipos = TIPOS_INTRA.map(([k, c]) => [k, k, c]);
+    partes.push(el('section', { class: 'tarjeta pila' },
+      el('div', { class: 'botones', style: 'align-items: baseline' },
+        el('h2', { class: 'grande' }, el('span', { class: 'm', text: ent(revisar) }), revisar === 1 ? ' factura para revisar' : ' facturas para revisar'),
+        el('span', { style: 'color: var(--texto-2)' }, 'de ', el('span', { class: 'm', text: ent(r.total) }), ' intragrupo · ', el('span', { class: 'm', text: ent(r.cuenta['Cuadra']) }), ' cuadran')),
+      ...barraYLeyenda(tipos, r.cuenta, i.filtro, (k) => { i.filtro = k; pintar(); }),
+      r.ruta ? el('div', {}, el('button', { class: 'btn2', onclick: () => api().abrir(r.ruta) }, 'Abrir el Excel')) : null));
+    for (const a of r.avisos || []) partes.push(el('div', { class: 'nota' }, punto('p-aviso'), a));
+    const pares = r.parejas.filter((p) => Math.abs(p.dif_base) > 0.02 || p.diferencias || p.solo_e || p.solo_r);
+    if (pares.length) {
+      const vistos = i.todas ? pares : pares.slice(0, 8);
+      partes.push(el('h2', { text: 'Parejas de sociedades con diferencias' }));
+      partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+        el('thead', {}, el('tr', {}, ...['Emisor', 'Receptor', 'Emitidas', 'Recibidas', 'Diferencia base', 'Diferencia cuota', 'Para revisar'].map((h, j) => el('th', { text: h, style: j > 1 ? 'text-align: right' : '' })))),
+        el('tbody', {}, ...vistos.map((p) => el('tr', {}, el('td', { text: p.emisor }), el('td', { text: p.receptor }),
+          el('td', { class: 'num', text: ent(p.emitidas) }), el('td', { class: 'num', text: ent(p.recibidas) }),
+          el('td', { class: 'num', text: eur(p.dif_base) }), el('td', { class: 'num', text: eur(p.dif_cuota) }),
+          el('td', { class: 'num', text: ent(p.diferencias + p.solo_e + p.solo_r) })))))));
+      if (pares.length > 8) partes.push(el('div', {}, el('button', { class: 'btn2', onclick: () => { i.todas = !i.todas; pintar(); } }, i.todas ? 'Ver solo las 8 primeras' : 'Ver las ' + pares.length)));
+    }
+    const filas = r.revisar.filter((x) => i.filtro === 'todas' || x.resultado === i.filtro);
+    if (filas.length) {
+      const clase = Object.fromEntries(TIPOS_INTRA);
+      partes.push(el('h2', { text: 'Facturas para revisar' }));
+      partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+        el('thead', {}, el('tr', {}, ...['Resultado', 'Emisor → receptor', 'Nº emitida', 'Nº recibida', 'Expedición', 'Diferencia', 'Qué pasa'].map((h) => el('th', { text: h, style: h === 'Diferencia' ? 'text-align: right' : '' })))),
+        el('tbody', {}, ...filas.slice(0, 500).map((x) => el('tr', {},
+          el('td', {}, el('span', { class: 'estado' }, punto(clase[x.resultado] || 'p-gris'), x.resultado)),
+          el('td', {}, el('div', { text: x.emisor }), el('div', { class: 'nota', text: '→ ' + x.receptor })),
+          el('td', { class: 'm', text: x.num_e || '' }), el('td', { class: 'm', text: x.num_r || '' }),
+          el('td', { class: 'm', style: 'color: var(--texto-2)', text: x.fecha_e || x.fecha_r || '' }),
+          el('td', { class: 'num', text: eur(x.dif) }), el('td', { style: 'max-width: 420px', text: x.que })))))));
+      if (filas.length > 500) partes.push(el('div', { class: 'nota', text: 'Se ven las 500 primeras; el Excel las lleva todas.' }));
+    }
+  }
+  return el('div', { class: 'pila' }, ...partes);
+}
+
+// ------------------------------------------------------------------ comparación con la contabilidad
+async function cargarComparacion() {
+  estado.comp = await api().comparacion();
+  if (estado.vista === 'comparar') pintar();
+}
+
+function vistaComparar() {
+  const c = estado.comp;
+  if (!c) return cargando('Leyendo la última comparación…');
+  const comparar = el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, c.hay ? 'Comparar de nuevo' : 'Comparar ahora');
+  if (!c.hay) {
+    return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Aún no has comparado con tu contabilidad' }),
+      el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) de emitidas y de recibidas y déjalo en la carpeta «2. Libros contables», dentro de la carpeta de cada sociedad (o en la raíz si trae todas). La primera vez te preguntará qué columna es cada dato.' }),
+      el('div', { class: 'botones' }, comparar, el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
+  }
+  const t = c.totales || {};
+  const cuenta = Object.fromEntries(TIPOS_COMP.map(([k]) => [k, t[k] || 0]));
+  const revisar = TIPOS_COMP.reduce((a, [k]) => a + cuenta[k], 0);
+  const partes = [el('section', { class: 'tarjeta pila' },
+    el('div', { class: 'botones', style: 'align-items: baseline' },
+      el('h2', { class: 'grande' }, el('span', { class: 'm', text: ent(revisar) }), revisar === 1 ? ' factura para revisar' : ' facturas para revisar'),
+      el('span', { style: 'color: var(--texto-2)' }, 'de ', el('span', { class: 'm', text: ent(t.facturas || 0) }), ' comparadas · ', el('span', { class: 'm', text: ent(t.ok || 0) }), ' correctas · comparación del ', el('span', { class: 'm', text: c.fecha }))),
+    ...barraYLeyenda(TIPOS_COMP, cuenta, estado.compFiltro, (k) => { estado.compFiltro = k; pintar(); }),
+    el('div', { class: 'botones' }, c.excel ? el('button', { class: 'btn2', onclick: async () => { if (!(await api().abrir(c.excel))) cs.aviso('No encuentro el informe: puede que lo hayas movido'); } }, 'Abrir el informe') : null, comparar))];
+  const filas = (c.incidencias || []).filter((x) => estado.compFiltro === 'todas' || x.tipo === estado.compFiltro);
+  const info = Object.fromEntries(TIPOS_COMP.map(([k, txt, cl]) => [k, [txt, cl]]));
+  if (filas.length) {
+    partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+      el('thead', {}, el('tr', {}, ...['Qué', 'Sociedad', 'Libro', 'Factura', 'Fecha', 'Contraparte', 'Importe', 'Detalle'].map((h) => el('th', { text: h, style: h === 'Importe' ? 'text-align: right' : '' })))),
+      el('tbody', {}, ...filas.slice(0, 500).map((x) => {
+        const [txt, cl] = info[x.tipo] || [x.tipo, 'p-gris'];
+        return el('tr', {}, el('td', {}, el('span', { class: 'estado' }, punto(cl), txt)), el('td', { text: x.sociedad || '' }),
+          el('td', { style: 'color: var(--texto-2)', text: x.libro || '' }), el('td', { class: 'm', text: x.numero || '' }),
+          el('td', { class: 'm', style: 'color: var(--texto-2)', text: x.fecha || '' }), el('td', { text: x.contraparte || '' }),
+          el('td', { class: 'num', text: eur(x.total) }), el('td', { style: 'max-width: 380px; color: var(--texto-2)', text: x.detalle || '' }));
+      })))));
+    if (filas.length > 500) partes.push(el('div', { class: 'nota', text: 'Se ven las 500 primeras; el informe las lleva todas.' }));
+  }
+  return el('div', { class: 'pila' }, ...partes);
+}
+
+// ------------------------------------------------------------------ sociedades
+async function cargarSociedades() {
+  estado.socs = null; if (estado.vista === 'sociedades') pintar();
+  estado.socs = await api().sociedades();
+  if (estado.vista === 'sociedades') pintar();
+}
+
+function vistaSociedades() {
+  const s = estado.socs;
+  if (!s) return cargando('Buscando los certificados instalados en Windows…');
+  if (!s.ok) return el('div', { class: 'tarjeta', text: s.mensaje });
+  const partes = [];
+  if (s.error) partes.push(el('div', { class: 'tarjeta' }, punto('p-mal'), s.error));
+  partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
+    el('thead', {}, el('tr', {}, ...['Sociedad', 'NIF', 'Certificado', 'Última descarga', 'Cerrado hasta'].map((h) => el('th', { text: h })))),
+    el('tbody', {}, ...s.filas.map((f) => el('tr', {}, el('td', { text: f.nombre }), el('td', { class: 'm', text: f.nif }),
+      el('td', {}, el('span', { class: 'estado' }, punto(f.cert.clase), f.cert.texto)),
+      el('td', {}, el('span', { class: 'estado' }, punto(f.sii.clase), f.sii.texto)),
+      el('td', { class: 'm', style: 'color: var(--texto-2)', text: f.rec === f.emi ? f.rec : 'rec. ' + (f.rec || '–') + ' · emi. ' + (f.emi || '–') })))))));
+  if (s.otros.length) {
+    partes.push(el('h2', { text: 'Otros certificados de sociedades en este ordenador' }));
+    partes.push(el('div', { class: 'nota', text: 'Están instalados pero no son de ninguna sociedad configurada.' }));
+    partes.push(el('table', { class: 'tabla' }, el('thead', {}, el('tr', {}, ...['Sociedad', 'NIF', 'Vale hasta'].map((h) => el('th', { text: h })))),
+      el('tbody', {}, ...s.otros.map((o) => el('tr', {}, el('td', { text: o.nombre }), el('td', { class: 'm', text: o.nif }), el('td', { class: 'm', text: o.hasta }))))));
+  }
+  partes.push(el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: cargarSociedades }, 'Volver a mirar'),
+    el('button', { class: 'btn2', onclick: () => ir('configurar', 'flujo') }, 'Cambiar las sociedades')));
+  return el('div', { class: 'pila' }, ...partes);
+}
+
+// ------------------------------------------------------------------ flujos con preguntas
 cs.flujo = (m) => {
   const f = estado.flujo;
   if (!f || f.clave !== m.clave) return;
@@ -262,7 +532,11 @@ cs.flujo = (m) => {
   f.nota = m.nota || '';
   if (m.tipo === 'pregunta') { f.spec = m.spec; f.ocupado = false; }
   else if (m.tipo === 'pagina') { f.spec = null; f.ocupado = true; }
-  else if (m.tipo === 'fin') { f.spec = null; f.ocupado = false; f.fin = m.estado; cargarInicio(); }
+  else if (m.tipo === 'fin') {
+    f.spec = null; f.ocupado = false; f.fin = m.estado; cargarInicio();
+    if (f.clave === 'comparar') estado.comp = null;
+    if (f.clave === 'configurar') { estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; }
+  }
   if (estado.vista === 'flujo') { pintar(); enfocar(); }
 };
 
@@ -290,7 +564,9 @@ function vistaFlujo() {
   if (f.nota) partes.push(el('div', { class: 'nota', text: f.nota }));
   if (f.fin) {
     partes.push(el('div', { class: 'nota', text: f.fin === 'cancelado' ? 'Cancelado. Lo que ya estuviera guardado se mantiene.' : f.fin === 'error' ? 'No se ha podido terminar: mira el mensaje de arriba.' : '' }));
-    const botones = [el('button', { class: 'btn', 'data-foco': true, onclick: () => { estado.flujo = null; ir('inicio', 'vista'); } }, 'Volver al inicio')];
+    const botones = [];
+    if (f.clave === 'comparar' && f.fin === 'ok') botones.push(el('button', { class: 'btn', 'data-foco': true, onclick: () => { estado.flujo = null; ir('comparar', 'vista'); } }, 'Ver el resultado'));
+    botones.push(el('button', { class: botones.length ? 'btn2' : 'btn', 'data-foco': botones.length ? null : true, onclick: () => { estado.flujo = null; ir('inicio', 'vista'); } }, 'Volver al inicio'));
     if (f.clave === 'configurar' && f.fin === 'ok') botones.push(el('button', { class: 'btn2', onclick: () => { estado.flujo = null; ir('descargar', 'vista'); empezarDescarga(); } }, 'Descargar ahora'));
     partes.push(el('div', { class: 'botones' }, ...botones));
   } else if (f.spec) {
@@ -307,9 +583,9 @@ function formulario(s) {
   if (s.pregunta) caja.append(el('div', { class: 'pregunta-texto', text: s.pregunta }));
   const cancelarBtn = el('button', { class: 'btn2', onclick: cancelar }, 'Cancelar');
   if (s.tipo === 'texto') {
-    const campo = el('input', { class: 'campo', value: s.defecto, 'data-foco': true, 'aria-label': s.pregunta,
-      onkeydown: (ev) => { if (ev.key === 'Enter') responder(campo.value); } });
-    caja.append(campo, el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => responder(campo.value) }, 'Aceptar'), cancelarBtn));
+    const c = el('input', { class: 'campo', value: s.defecto, 'data-foco': true, 'aria-label': s.pregunta,
+      onkeydown: (ev) => { if (ev.key === 'Enter') responder(c.value); } });
+    caja.append(c, el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => responder(c.value) }, 'Aceptar'), cancelarBtn));
   } else if (s.tipo === 'si_no') {
     const si = el('button', { class: s.defecto ? 'btn' : 'btn2', 'data-foco': s.defecto || null, onclick: () => responder(true) }, 'Sí');
     const no = el('button', { class: s.defecto ? 'btn2' : 'btn', 'data-foco': s.defecto ? null : true, onclick: () => responder(false) }, 'No');
@@ -339,7 +615,7 @@ function formulario(s) {
   return caja;
 }
 
-// ---- pantallas de solo lectura
+// ------------------------------------------------------------------ ayuda
 async function cargarTexto(clave) {
   if (estado.textos[clave]) return;
   estado.textos[clave] = await api().texto(clave);

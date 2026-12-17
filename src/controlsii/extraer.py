@@ -167,6 +167,7 @@ def filtrar(cab, ix, filas, op):
     """Las filas que cumplen los filtros de op (ver extraer)."""
     nifs = set(op['nifs']) if op.get('nifs') else None
     q = _plano(op.get('contraparte'))
+    b = _plano(op.get('busca'))  # la búsqueda de la ventana: nº de factura, NIF o nombre
     out = []
     for f in filas:
         if len(f) < len(cab) or (nifs is not None and f[ix['NIF_Titular']] not in nifs):
@@ -175,6 +176,8 @@ def filtrar(cab, ix, filas, op):
         if d is None or not op['desde'] <= d <= op['hasta']:
             continue
         if q and q not in _plano(f[ix['Contraparte_ID']]) and q not in _plano(f[ix['Contraparte_Nombre']]):
+            continue
+        if b and b not in _plano(f[ix['Num_Factura']] + ' ' + f[ix['Contraparte_ID']] + ' ' + f[ix['Contraparte_Nombre']]):
             continue
         out.append(f)
     return out
@@ -259,6 +262,7 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
         ('Desde', op['desde']),
         ('Hasta', op['hasta']),
         ('Cliente o proveedor', op.get('contraparte') or 'Todos'),
+    ] + ([('Búsqueda', op['busca'])] if op.get('busca') else []) + [
         ('Facturas', ' · '.join('%s: %d' % (k.capitalize(), v['n']) for k, v in resumen.items())),
         ('Datos descargados de la AEAT', ', '.join(descargas) if descargas else 'sin fecha registrada'),
         ('Generado', datetime.now().strftime('%d/%m/%Y %H:%M')),

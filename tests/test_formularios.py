@@ -61,6 +61,8 @@ def test_cada_tipo_de_pregunta(tmp_path, monkeypatch):
             await pilot.pause(0.2)
             app.action_ir('programar')
             await _esperar(pilot, _pregunta(app, 'texto'))
+            # el flujo marca la pregunta antes de que la pantalla la pinte: se espera a ver el texto
+            await _esperar(pilot, lambda: 'Texto de contexto' in _texto(app, '#form-texto'))
             pagina = _texto(app, '#form-texto')
             assert 'Prueba de formulario' in pagina and 'Texto de contexto' in pagina
             assert 'Nombre' in _texto(app, '#form-pregunta')
@@ -68,7 +70,7 @@ def test_cada_tipo_de_pregunta(tmp_path, monkeypatch):
             await _esperar(pilot, lambda: type(app.focused).__name__ == 'Input')
             await pilot.press('n', 'o', 's', 'q', 'enter')  # s, n y q se escriben, no son atajos
             await _esperar(pilot, _pregunta(app, 'si_no'))
-            assert 'Prueba de formulario' in _texto(app, '#form-texto')  # el título sigue encabezando
+            await _esperar(pilot, lambda: 'Prueba de formulario' in _texto(app, '#form-texto'))  # el título sigue
             await _esperar(pilot, lambda: type(app.focused).__name__ == 'Button')
             await pilot.press('enter')
             await _esperar(pilot, _pregunta(app, 'elegir'))
@@ -123,7 +125,7 @@ def test_descarga_automatica_manual(tmp_path, monkeypatch):
             await pilot.pause(0.2)
             app.action_ir('programar')
             await _esperar(pilot, _pregunta(app, 'elegir'))
-            assert 'Descarga automática' in _texto(app, '#form-texto')
+            await _esperar(pilot, lambda: 'Descarga automática' in _texto(app, '#form-texto'))
             await _esperar(pilot, lambda: isinstance(app.focused, tui.OptionList))
             await pilot.press('down', 'down', 'enter')  # de «Cada día» a «Solo cuando yo lo lance»
             await _esperar(pilot, lambda: app.formulario is None)
