@@ -30,6 +30,7 @@ def existe():
 def nueva():
     return {
         'version': 1,
+        'modo': 'descarga',  # o «consulta»: este ordenador solo mira lo que descarga otro (equipo.py)
         'grupo': 'Mis sociedades',
         'carpeta_datos': '',
         'desde': DESDE_SII,
@@ -63,6 +64,10 @@ def cargar():
     for k, v in base.items():
         cfg.setdefault(k, v)
     cfg['sociedades'] = [s for s in cfg['sociedades'] if isinstance(s, dict) and sociedad_valida(s)]
+    if cfg.get('modo') == 'consulta':  # las sociedades son las que tiene el que descarga, aunque las cambie
+        compartidas = sociedades_existentes((cfg.get('rutas') or {}).get('descargas_aeat') or '')
+        if compartidas:
+            cfg['sociedades'] = compartidas
     return cfg
 
 

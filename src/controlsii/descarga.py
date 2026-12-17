@@ -221,6 +221,9 @@ def cerrar(cfg, profunda, nifs=None):
         _guardar_estado(e)
     global ultimo
     ultimo = res
+    if res is not None:
+        from controlsii import equipo
+        equipo.publicar(cfg, resultado=res)  # para los ordenadores que consultan esta carpeta
     return res
 
 

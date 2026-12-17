@@ -509,7 +509,11 @@ class ControlSII(App):
         yield Footer()
 
     def _opciones(self):
+        from controlsii import equipo
+        ocultas = {'descargar', 'comparar', 'programar'} if equipo.es_consulta(C.cargar()) else set()  # las hace el otro
         for clave, texto in MENU:
+            if clave in ocultas:
+                continue
             if clave is None:
                 yield Option(Text(texto, style='#6c6c6c'), disabled=True)
             elif clave == '-':

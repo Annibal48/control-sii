@@ -4,6 +4,7 @@ import re
 
 from controlsii import certificados as CERT
 from controlsii import config as C
+from controlsii import equipo as E
 from controlsii import notificar as N
 from controlsii import programar as P
 from controlsii import ui
@@ -100,6 +101,7 @@ def aplicar(cfg, carpeta, desde, sociedades, programacion, aviso='siempre'):
             carpeta_soc = None  # una carpeta con barras o «..» no se usa: se le da una nueva
         socs.append({'nif': nif, 'nombre': (s.get('nombre') or '').strip() or nif, 'carpeta': carpeta_soc})
     raiz, rutas = C.preparar_carpeta(carpeta)
+    cfg['modo'] = 'descarga'
     cfg['carpeta_datos'] = raiz
     cfg['rutas'].update(rutas)
     cfg['desde'] = desde
@@ -119,6 +121,7 @@ def aplicar(cfg, carpeta, desde, sociedades, programacion, aviso='siempre'):
             prog = {'frecuencia': 'manual'}
     cfg['programacion'] = prog
     C.guardar(cfg)
+    E.publicar(cfg)
     return cfg, avisos
 
 
@@ -127,15 +130,41 @@ def ejecutar():
     primera = not C.existe()
     ui.titulo('Control SII · Configuración',
               'Te haré unas preguntas. Pulsa Intro para aceptar la respuesta propuesta.')
+    if paso_modo(cfg) == 'consulta':
+        return cfg
     paso_carpeta(cfg)
+    cfg['modo'] = 'descarga'
     paso_desde(cfg)
     paso_sociedades(cfg)
     C.guardar(cfg)
     C.sincronizar_sociedades(cfg)
     paso_programacion(cfg)
     C.guardar(cfg)
+    E.publicar(cfg)
     final(cfg, primera)
     return cfg
+
+
+def paso_modo(cfg):
+    """Si este ordenador descarga de Hacienda o se une a la carpeta que llena otro (modo equipo, equipo.py)."""
+    i = ui.elegir('¿Qué hace este ordenador?', ['Descarga de Hacienda (tiene los certificados de las sociedades)',
+                                               'Se une a un equipo: consulta lo que descarga otro ordenador'],
+                  2 if E.es_consulta(cfg) else 1)
+    if i != 1:
+        return 'descarga'
+    ui.texto('Elige la carpeta compartida (SharePoint, Teams o una unidad de red) que llena el ordenador que descarga: '
+             'la que tiene dentro «1. Descargas AEAT».')
+    while True:
+        texto = ui.preguntar('Carpeta del equipo', cfg.get('carpeta_datos') if E.es_consulta(cfg) else None)
+        try:
+            cfg, r = E.unirse(cfg, texto)
+            break
+        except ValueError as e:
+            ui.error(str(e))
+    ui.ok('Te has unido al equipo: %d sociedades%s.' % (len(cfg['sociedades']),
+                                                         ' · descarga ' + r['quien'] if r['quien'] else ''))
+    ui.info('Este ordenador solo consulta: no descarga ni compara. Tus Excel se guardan en %s.' % cfg['rutas']['informes'])
+    return 'consulta'
 
 
 # ---------------------------------------------------------------- 1. carpeta

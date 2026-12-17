@@ -29,6 +29,9 @@ html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--tex
 .opcion[aria-current="page"] { background: var(--tarjeta); color: var(--texto); font-weight: 500;
   box-shadow: inset 0 0 0 1px var(--linea); }
 .opcion svg { flex: none; }
+.modo-equipo { display: flex; flex-direction: column; gap: 2px; margin: 0 12px 8px; padding: 8px 12px; border-radius: 8px;
+  background: var(--tarjeta); box-shadow: inset 0 0 0 1px var(--linea); font-size: 12px; line-height: 16px; color: var(--texto-2); }
+.modo-equipo strong { font-weight: 600; color: var(--texto); }
 .pie-menu { margin-top: auto; padding: 24px 12px 0; font-size: 12px; line-height: 16px; color: var(--texto-3); }
 
 /* contenido */

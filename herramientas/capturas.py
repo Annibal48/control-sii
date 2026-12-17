@@ -1,11 +1,13 @@
 """Capturas de la ventana para el README, con un grupo de sociedades inventado.
 
-    uv run python herramientas/capturas.py
+    uv run python herramientas/capturas.py [pantalla ...]
 
 Monta en una carpeta temporal un grupo de ocho sociedades que no existen, con sus facturas del año. Sus NIF llevan el
 código de provincia 00, que Hacienda no asigna. Pide los datos de cada pantalla a la API real de la ventana
 (src/controlsii/ventana/api.py), los pone en una copia de la ventana y la fotografía con Edge sin abrirla en pantalla.
-Deja los PNG en docs/capturas. Los certificados también son inventados: no se mira ninguno del ordenador.
+Deja los PNG en docs/capturas. Los certificados también son inventados: no se mira ninguno del ordenador. Las
+pantallas «equipo» y «unirse» son las de un segundo ordenador que consulta la carpeta (modo equipo). Nunca toca el
+Programador de tareas ni enseña el usuario de Windows de quien la ejecuta.
 """
 import json
 import os
@@ -26,14 +28,21 @@ sys.path.insert(0, os.path.join(RAIZ, 'src', 'controlsii', 'motor'))
 
 from controlsii import certificados as CERT  # noqa: E402
 from controlsii import config as C  # noqa: E402
+from controlsii import equipo as E  # noqa: E402
+from controlsii import programar as P  # noqa: E402
 from controlsii.ventana import WEB  # noqa: E402
 from controlsii.ventana import api as A  # noqa: E402
 from sii_comun import escribir_csv, num_factura_norm  # noqa: E402
 from sii_consolidado import CAB_EMI, CAB_REC  # noqa: E402
 
 C.DIR_APP = os.path.join(DEMO, 'app')  # perfiles y estado, tampoco los del ordenador
+P.borrar = lambda: (True, 'nada')  # nunca el Programador de tareas de este ordenador
+P.crear = lambda prog: (True, '')
+E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inventado
+E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
+CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'intragrupo', 'sociedades']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'intragrupo', 'sociedades', 'equipo', 'unirse']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -162,7 +171,8 @@ def datos():
     descarga = (HOY - timedelta(days=2)).strftime('%d/%m/%Y')
     filas = []
     for i, (nom, nif, fmt) in enumerate(GRUPO, 1):
-        if fmt is None:
+        if fmt is None:  # Canarias: apuntada, pero sin nada cerrado
+            filas.append([nif, nom, str(i), '', '', '', '', '', ''])
             continue
         rec_hasta, emi_hasta = hasta, hasta
         if nif == GRUPO[5][1]:  # Agro va atrasada
@@ -178,7 +188,8 @@ def datos():
                            'registros': 0 if fmt is None else rnd.randint(60, 240)} for nom, nif, fmt in GRUPO]}
     with open(os.path.join(cfg['rutas']['logs'], 'ultimo_resultado.json'), 'w', encoding='utf-8') as f:
         json.dump(res, f, ensure_ascii=False, indent=2)
-    comparacion(cfg, len(emi) + len(rec))
+    cruce = comparacion(cfg, len(emi) + len(rec))
+    E.publicar(cfg, resultado=res, cruce=cruce, certs=certificados())  # para el ordenador que consulta
     return cfg
 
 
@@ -238,9 +249,10 @@ def comparacion(cfg, comparadas):
     totales = {'facturas': comparadas, 'ok': comparadas - sum(cuenta.get(k, 0) for k in
                                                               ('importe_distinto', 'pendientes_en_plazo', 'fuera_de_plazo')),
                **cuenta}
+    d = {'fecha': fecha.isoformat(), 'excel': '', 'totales': totales, 'incidencias': lista}
     with open(os.path.join(cfg['rutas']['logs'], 'ultimo_cruce.json'), 'w', encoding='utf-8') as f:
-        json.dump({'fecha': fecha.isoformat(), 'excel': '', 'totales': totales, 'incidencias': lista}, f,
-                  ensure_ascii=False, indent=1)
+        json.dump(d, f, ensure_ascii=False, indent=1)
+    return d
 
 
 def certificados():
@@ -275,10 +287,21 @@ def grabar(cfg):
     a = A.Api()
     o = a.opciones_datos()
     intra = ('%d/01' % ANIO, '%d/%02d' % (ANIO, CERRADO.month - 2))  # hasta donde están cerradas todas (Agro va atrasada)
-    return {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
-            'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
-                                    'hasta': o['hasta'], 'busca': ''}, 500),
-            'intragrupo': a.intragrupo(*intra), 'intra': intra, 'eventos': eventos()}
+    grabado = {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
+               'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
+                                       'hasta': o['hasta'], 'busca': ''}, 500),
+               'intragrupo': a.intragrupo(*intra), 'intra': intra, 'eventos': eventos()}
+    # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
+    propia = os.environ['SII_CONFIG']
+    os.environ['SII_CONFIG'] = os.path.join(DEMO, 'luis', 'config.json')
+    try:
+        E.unirse(C.nueva(), cfg['carpeta_datos'])
+        b = A.Api()
+        revisar = dict(b.revisar_equipo(cfg['carpeta_datos']), carpeta=CARPETA_LUIS)
+        grabado.update({'inicio_equipo': b.inicio(), 'sociedades_equipo': b.sociedades(), 'revisar': revisar})
+    finally:
+        os.environ['SII_CONFIG'] = propia
+    return grabado
 
 
 CSS = """
@@ -303,11 +326,17 @@ JS = """// Pantallas de Control SII con datos inventados, para las capturas del 
 const DEMO = %s;
 const PANTALLA = new URLSearchParams(location.search).get('p') || 'inicio';
 const copia = (v) => Promise.resolve(JSON.parse(JSON.stringify(v)));
+const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
+  : PANTALLA === 'unirse' ? { version: DEMO.inicio.version, configurado: false } : DEMO.inicio;
 window.pywebview = { api: {
-  inicio: () => copia(DEMO.inicio), actualizacion: () => copia({ hay: false }),
+  inicio: () => copia(INICIO), actualizacion: () => copia({ hay: false }),
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
-  sociedades: () => copia(DEMO.sociedades), descargar: () => copia({ ok: true }),
+  sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
+  descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
+  config_actual: () => copia({ configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
+    programacion: { frecuencia: 'manual', dia: 0, hora: '09:00' }, aviso: 'siempre',
+    dias: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }),
 } };
 (() => {  // el marco de la ventana de Windows
   const app = document.querySelector('.app');
@@ -319,7 +348,14 @@ window.pywebview = { api: {
   marco.appendChild(app);
 })();
 setTimeout(async () => {
-  if (PANTALLA === 'inicio') return;
+  if (PANTALLA === 'inicio' || PANTALLA === 'equipo') return;
+  if (PANTALLA === 'unirse') {  // la página para unirse, con la carpeta ya comprobada
+    await ir('configurar', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    estado.conf.equipo.info = DEMO.revisar;
+    pintar();
+    return;
+  }
   await ir(PANTALLA, 'vista');
   if (PANTALLA === 'descargar') {
     await empezarDescarga();
@@ -360,10 +396,10 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-def fotografiar(indice, ancho=1600, alto=1000, escala=1.5):
+def fotografiar(indice, pantallas, ancho=1600, alto=1000, escala=1.5):
     os.makedirs(SALIDA, exist_ok=True)
     url = 'file:///' + indice.replace('\\', '/')
-    for p in PANTALLAS:
+    for p in pantallas:
         destino = os.path.join(SALIDA, p + '.png')
         subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
                         '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge'),
@@ -374,9 +410,10 @@ def fotografiar(indice, ancho=1600, alto=1000, escala=1.5):
 
 
 def main():
+    pantallas = [p for p in sys.argv[1:] if p in PANTALLAS] or PANTALLAS
     try:
         grabado = grabar(datos())
-        fotografiar(pagina(grabado))
+        fotografiar(pagina(grabado), pantallas)
     finally:
         borrar(DEMO)
 

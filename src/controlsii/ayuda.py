@@ -120,6 +120,22 @@ signos, pero tiene que ser el mismo número.
 [bold]Si nada de esto lo resuelve[/]: elige «Enviar un problema» en el menú. Prepara un informe con los datos de las
 sociedades tapados, te lo enseña y lo abre en tu correo para que lo envíes tú."""),
 
+        ('Trabajar en equipo', """
+Varias personas del departamento pueden ver lo mismo: un ordenador descarga y los demás consultan.
+
+[bold]El ordenador que descarga[/] es el que tiene los certificados de las sociedades. Su carpeta de datos tiene
+que estar en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada
+con OneDrive, o una unidad de red. Al terminar cada descarga y cada comparación deja en esa carpeta lo que los demás
+necesitan (en la subcarpeta .control-sii, que no hay que tocar).
+
+[bold]Los demás[/] instalan Control SII y, en «Volver a configurar», eligen «Consulta lo que descarga mi equipo» y la
+carpeta compartida (la que tiene dentro «1. Descargas AEAT»). Ven el inicio, los datos descargados, la última
+comparación, el cruce intragrupo y los certificados del ordenador que descarga, y sacan sus Excel, que se guardan en
+su carpeta Documentos\\Control SII. No descargan, no programan nada ni comparan: así nadie pisa los ficheros de otro.
+
+Para que otro ordenador pase a descargar, configúralo como «Descarga de Hacienda» con la misma carpeta y el anterior
+como «Consulta lo que descarga mi equipo»: si los dos descargan, se pisarán los ficheros."""),
+
         ('Ver la guía completa en internet', None),
     ]
 

@@ -18,9 +18,21 @@ def _cfg_o_asistente():
     return cfg
 
 
+def _solo_consulta(cfg):
+    """En un ordenador de consulta (modo equipo) no se descarga, no se programa ni se compara: lo hace el otro."""
+    from controlsii import equipo
+    if not equipo.es_consulta(cfg):
+        return False
+    ui.error('Este ordenador solo consulta lo que descarga %s. Para que descargue este, elige «Volver a configurar».'
+             % equipo.texto_quien(equipo.leer(cfg, equipo.EQUIPO)))
+    return True
+
+
 def cmd_configurar(a):
-    from controlsii import asistente
+    from controlsii import asistente, equipo
     cfg = asistente.ejecutar()
+    if equipo.es_consulta(cfg):
+        return 0
     if cfg['sociedades'] and not a.sin_descarga and ui.si_no('¿Quieres hacer la primera descarga ahora?', True):
         return cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))
     return 0
@@ -34,6 +46,8 @@ def cmd_descargar(a):
         return 2
     if not cfg['sociedades']:
         ui.error('No hay ninguna sociedad configurada. Ejecuta: control-sii configurar')
+        return 2
+    if _solo_consulta(cfg):
         return 2
     nifs = [n.upper() for n in (a.nif or [])]
     cod = descarga.ejecutar(cfg, nifs=nifs, todo=a.todo, programada=a.programada)
@@ -68,6 +82,8 @@ def cmd_cruzar(a):
     cfg = C.cargar()
     if cfg is None:
         ui.error('Control SII aún no está configurado. Ejecuta: control-sii configurar')
+        return 2
+    if _solo_consulta(cfg):
         return 2
     return comparar.ejecutar(cfg, programada=getattr(a, 'programada', False))
 
@@ -230,10 +246,13 @@ def cmd_certificados(a):
 
 
 def cmd_programar(a):
-    from controlsii import asistente
+    from controlsii import asistente, equipo
     cfg = _cfg_o_asistente()
+    if _solo_consulta(cfg):
+        return 2
     asistente.paso_programacion(cfg, numerado=False)
     C.guardar(cfg)
+    equipo.publicar(cfg, certs=False)  # los demás ven cuándo se descarga
     return 0
 
 

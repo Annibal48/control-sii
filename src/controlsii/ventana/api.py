@@ -184,9 +184,20 @@ def _flujos():
     }
 
 
+def _solo_consulta(cfg):
+    """El motivo si este ordenador solo consulta (modo equipo): descargar, programar y comparar los hace el otro."""
+    from controlsii import equipo as E
+    if not E.es_consulta(cfg):
+        return ''
+    return 'Este ordenador solo consulta: lo hace %s.' % E.texto_quien(E.leer(cfg, E.EQUIPO))
+
+
 # ------------------------------------------------------------------ datos del Inicio
 def _estado_ultima(cfg):
     from controlsii import descarga as D
+    from controlsii import equipo as E
+    if E.es_consulta(cfg):
+        return E.leer(cfg, E.RESULTADO)
     try:
         with open(D.ruta_resultado(cfg), encoding='utf-8-sig') as f:
             return json.load(f)
@@ -401,6 +412,7 @@ class Api:
     # ---- datos
     def inicio(self):
         from controlsii import descarga as D
+        from controlsii import equipo as E
         from controlsii import extraer as X
         from controlsii import programar as P
         cfg = C.cargar()
@@ -421,7 +433,12 @@ class Api:
         desde = str(cfg.get('desde') or '')
         datos.update({'sociedades': len(cfg['sociedades']), 'desde': desde.replace('-', '/'),
                       'carpeta': cfg.get('carpeta_datos') or '', 'programa': P.describir(cfg.get('programacion')),
-                      'ultima': ultima, 'anio': date.today().year, 'tiras': tiras(cfg, ctl, res)})
+                      'ultima': ultima, 'anio': date.today().year, 'tiras': tiras(cfg, ctl, res),
+                      'modo': 'consulta' if E.es_consulta(cfg) else 'descarga'})
+        if E.es_consulta(cfg):
+            info = E.leer(cfg, E.EQUIPO) or {}
+            datos['equipo'] = {'quien': E.texto_quien(info), 'publicado': bool(info)}
+            datos['programa'] = P.describir(info.get('programacion')) if info else 'la decide el ordenador que descarga'
         return datos
 
     def texto(self, clave):
@@ -456,6 +473,9 @@ class Api:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado: elige «Volver a configurar».'}
         if self._puente is not None:
             return {'ok': False, 'mensaje': 'Termina o cancela lo que tienes abierto antes de descargar.'}
+        motivo = _solo_consulta(cfg)
+        if motivo:
+            return {'ok': False, 'mensaje': motivo}
         self._descargando = True
         threading.Thread(target=self._descarga, args=(cfg,), daemon=True).start()
         return {'ok': True}
@@ -596,12 +616,19 @@ class Api:
         cfg = C.cargar()
         if cfg is None:
             return {'hay': False}
+        from controlsii import equipo as E
         from controlsii import problema
-        try:
-            with open(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'), encoding='utf-8-sig') as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            return {'hay': False}
+        if E.es_consulta(cfg):
+            d = E.leer(cfg, E.CRUCE)
+            if d is None:
+                return {'hay': False}
+            d['excel'] = E.ruta_informe(cfg, d.get('excel'))
+        else:
+            try:
+                with open(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'), encoding='utf-8-sig') as f:
+                    d = json.load(f)
+            except (OSError, ValueError):
+                return {'hay': False}
         inc = d.get('incidencias')
         if inc is None:  # resumen de una versión anterior: solo trae algunas listas
             inc = [{'tipo': 'fuera_de_plazo', 'sociedad': x[0], 'libro': x[1], 'numero': x[2], 'fecha': x[3],
@@ -621,10 +648,16 @@ class Api:
         from controlsii import certificados as CERT
         from controlsii import descarga as D
         from controlsii import extraer as X
+        from controlsii import equipo as E
         cfg = C.cargar()
         if cfg is None:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
-        certs, err = CERT.listar()
+        consulta = E.es_consulta(cfg)
+        if consulta:  # los certificados están en el ordenador que descarga, no en este
+            info = E.leer(cfg, E.EQUIPO)
+            certs, err = [], ''
+        else:
+            certs, err = CERT.listar()
         pats = (cfg.get('certificados') or {}).get('patrones_subject')
         try:
             ctl = X.control(X.carpeta_consolidado(cfg))
@@ -634,7 +667,9 @@ class Api:
         estado_soc = {s.get('sociedad'): s.get('estado') for s in res.get('sociedades') or []}
         filas = []
         for s in cfg['sociedades']:
-            cert = estado_cert(CERT.buscar(certs, s['nif'], pats))
+            cert = estado_cert(E.cert_publicado(info, s['nif']) if consulta else CERT.buscar(certs, s['nif'], pats))
+            if consulta and not info:
+                cert = {'estado': 'desconocido', 'texto': 'Lo sabe el ordenador que descarga', 'clase': 'p-gris', 'hasta': ''}
             e = estado_soc.get(s['nombre'])
             marca, color, texto = D.ESTADOS.get(e, ('', '', 'sin descargar' if not e else e))
             f = ctl.get(s['nif']) or {}
@@ -644,7 +679,8 @@ class Api:
         conf = {s['nif'] for s in cfg['sociedades']}
         otros = [{'nif': c['nif'], 'nombre': c['nombre'], 'hasta': c['hasta'].strftime('%d/%m/%Y')}
                  for c in CERT.de_sociedades(certs) if c['nif'] not in conf]
-        return {'ok': True, 'filas': filas, 'otros': otros, 'error': err or ''}
+        return {'ok': True, 'filas': filas, 'otros': otros, 'error': err or '', 'consulta': consulta,
+                'quien': E.texto_quien(info) if consulta else ''}
 
     # ---- configuración (el asistente, en la ventana)
     def config_actual(self):
@@ -655,6 +691,7 @@ class Api:
         prog = base.get('programacion') or {'frecuencia': 'manual'}
         f = prog.get('frecuencia', 'manual')
         return {'configurado': cfg is not None, 'carpeta': AS.carpeta_sugerida(cfg),
+                'modo': base.get('modo') or 'descarga',
                 'desde': str(base.get('desde') or C.DESDE_SII).replace('-', '/'),
                 'programacion': {'frecuencia': f, 'dia': prog.get('dia', 0 if f != 'mensual' else 17),
                                  'hora': prog.get('hora', '09:00')},
@@ -676,10 +713,41 @@ class Api:
             c = AS.normalizar_carpeta(carpeta)
         except ValueError as e:
             return {'ok': False, 'mensaje': str(e)}
+        from controlsii import equipo as E
         descargas = c if C.es_carpeta_descargas(c) else os.path.join(c, C.SUB_DESCARGAS)
         existia = C.es_carpeta_descargas(descargas)
-        return {'ok': True, 'carpeta': c, 'existia': existia,
+        raiz = os.path.dirname(descargas) if existia and descargas == c else c
+        info = E.leer({'carpeta_datos': raiz}, E.EQUIPO) or {}
+        otro = (info.get('descarga') or {}).get('pc') not in (None, '', E.quien()['pc'])
+        return {'ok': True, 'carpeta': c, 'existia': existia, 'otro': E.texto_quien(info) if otro else '',
                 'sociedades': C.sociedades_existentes(descargas) if existia else []}
+
+    def revisar_equipo(self, carpeta):
+        """Para unirse a un equipo: si la carpeta es la que llena otro ordenador, de quién y qué trae."""
+        from controlsii import equipo as E
+        try:
+            r = E.revisar(carpeta)
+        except ValueError as e:
+            return {'ok': False, 'mensaje': str(e)}
+        f = r['ultima']
+        return {'ok': True, 'carpeta': r['carpeta'], 'sociedades': len(r['sociedades']), 'quien': r['quien'],
+                'ultima': '%s/%s/%s %s' % (f[8:10], f[5:7], f[:4], f[11:16]) if len(f) >= 16 else ''}
+
+    def unirse_equipo(self, carpeta):
+        """Este ordenador pasa a consultar la carpeta del equipo (sin descargar ni programar nada)."""
+        from controlsii import equipo as E
+        if self._descargando:
+            return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
+        try:
+            cfg, r = E.unirse(C.cargar() or C.nueva(), carpeta)
+        except ValueError as e:
+            return {'ok': False, 'mensaje': str(e)}
+        except OSError as e:
+            return {'ok': False, 'mensaje': 'No puedo guardar la configuración: %s' % e}
+        _CACHE.clear()
+        return {'ok': True, 'resumen': {'carpeta': cfg['carpeta_datos'], 'sociedades': len(cfg['sociedades']),
+                                        'quien': r['quien'] or 'el ordenador que descarga',
+                                        'informes': cfg['rutas']['informes']}}
 
     def candidatos(self, carpeta=''):
         """Sociedades para elegir: las de los certificados instalados, las ya configuradas y las que trae la carpeta."""
@@ -746,6 +814,10 @@ class Api:
             return {'ok': False, 'mensaje': 'Ya hay algo abierto: termínalo o cancélalo.'}
         if self._descargando:
             return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
+        if clave in ('comparar', 'programar'):
+            motivo = _solo_consulta(C.cargar())
+            if motivo:
+                return {'ok': False, 'mensaje': motivo}
         p = self._puente = PuenteWeb(self, clave)
         threading.Thread(target=self._correr, args=(p, flujos[clave]), daemon=True).start()
         return {'ok': True}

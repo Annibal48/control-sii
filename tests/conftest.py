@@ -36,5 +36,8 @@ def cif(letra, siete):
 def app_temporal(tmp_path, monkeypatch):
     """Cada test guarda perfiles y estado en su propia carpeta."""
     from controlsii import config as C
+    from controlsii import equipo
     monkeypatch.setattr(C, 'DIR_APP', str(tmp_path / 'ControlSII'))
+    # al publicar para el equipo no se miran los certificados de este ordenador (cada test pone los suyos)
+    monkeypatch.setattr(equipo, '_listar_certificados', lambda: [])
     return tmp_path

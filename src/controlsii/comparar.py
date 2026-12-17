@@ -269,6 +269,8 @@ def ejecutar(cfg, programada=False, hoy=None):
     os.makedirs(logs, exist_ok=True)
     d = INF.resumen_json(os.path.join(logs, 'ultimo_cruce.json'), res, solo_sii, prov, sociedades, leidos, hoy, excel)
     ultimo = d
+    from controlsii import equipo
+    equipo.publicar(cfg, cruce=d, certs=False)  # para los ordenadores que consultan esta carpeta
     resumen(d, excel)
     if interactivo and ui.si_no('¿Abro el informe?', True):
         os.startfile(excel)

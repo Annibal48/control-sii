@@ -63,7 +63,7 @@ const TITULOS = {
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
-  configurar: ['Volver a configurar', 'Cambia la carpeta de datos o las sociedades'],
+  configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
   ayuda: ['Ayuda', 'Lo básico para usarlo'],
   problema: ['Enviar un problema', 'Prepara un informe con los datos tapados y lo abre en tu correo'],
   extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
@@ -103,11 +103,17 @@ cs.aviso = (texto) => {
 };
 
 // ------------------------------------------------------------------ menú
+const SOLO_DESCARGA = new Set(['descargar', 'programar']);  // lo que no hace un ordenador de consulta
+const consulta = () => !!(estado.datos && estado.datos.modo === 'consulta');
+
 function pintarMenu() {
   const caja = $('#opciones'); caja.replaceChildren();
+  if (consulta()) caja.append(el('div', { class: 'modo-equipo' }, el('strong', { text: 'Modo consulta' }),
+    el('span', { text: 'Descarga ' + estado.datos.equipo.quien })));
   for (const [grupo, items] of MENU) {
     caja.append(el('div', { class: 'grupo', text: grupo }));
     for (const [clave, texto, tipo] of items) {
+      if (consulta() && SOLO_DESCARGA.has(clave)) continue;
       const actual = estado.vista === clave || (estado.vista === 'flujo' && estado.flujo && estado.flujo.clave === clave);
       caja.append(el('button', { class: 'opcion', 'aria-current': actual ? 'page' : 'false', onclick: () => ir(clave, tipo) },
         svg(ICONOS[clave]), texto));
@@ -232,6 +238,7 @@ function barraYLeyenda(tipos, cuenta, filtro, alElegir) {
 async function cargarInicio() {
   estado.datos = await api().inicio();
   $('#version').textContent = 'Versión ' + estado.datos.version;
+  pintarMenu();  // el modo de este ordenador (descarga o consulta) cambia el menú
   if (estado.vista === 'inicio') pintar();
 }
 
@@ -258,16 +265,19 @@ function vistaInicio() {
       el('span', { class: 'nota' }, d.sociedades + ' sociedades · año ', el('span', { class: 'm', text: String(d.anio) }))),
     el('div', { class: 'nota', text: 'Cada casilla es un mes: si ya tienes descargado de Hacienda lo registrado en el SII ese mes. Pasa el ratón por una casilla para ver cuál es.' }),
     el('div', { class: 'tira-fila' }, el('span'), iniciales, el('span')), ...filas, leyenda);
-  const u = d.ultima;
+  const u = d.ultima, eq = d.modo === 'consulta' ? d.equipo : null;
   const lateral = el('div', { class: 'col', style: 'flex: 1 1 260px' },
     el('div', { class: 'tarjeta' }, el('div', { class: 'etiqueta', text: 'Última descarga' }),
       el('div', { class: 'm', style: 'font-size: 20px; line-height: 28px; margin-top: 8px', text: u ? u.fecha : 'Ninguna todavía' }),
       u ? el('div', { style: 'margin-top: 4px; color: var(--texto-2)', text: u.error ? 'No se hizo: ' + u.error : u.resumen }) : null,
+      eq ? el('div', { class: 'nota', style: 'margin-top: 4px', text: 'La hace ' + eq.quien }) : null,
       el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('datos', 'vista') }, 'Ver los datos')),
     el('div', { class: 'tarjeta' }, el('div', { class: 'etiqueta', text: 'Descarga automática' }),
       el('div', { style: 'font-size: 16px; line-height: 24px; margin-top: 8px', text: d.programa }),
-      el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('programar', 'flujo') }, 'Cambiar')),
-    el('button', { class: 'btn', onclick: () => { ir('descargar', 'vista'); empezarDescarga(); } }, estado.descarga.corriendo ? 'Ver la descarga en marcha' : 'Descargar lo pendiente'));
+      eq ? el('div', { class: 'nota', style: 'margin-top: 4px', text: 'En el ordenador que descarga' })
+        : el('button', { class: 'btn2', style: 'margin-top: 12px', onclick: () => ir('programar', 'flujo') }, 'Cambiar')),
+    eq ? el('div', { class: 'tarjeta nota', text: 'Este ordenador solo consulta: ves lo mismo que el resto del equipo. Descargar y comparar lo hace ' + eq.quien + '.' })
+      : el('button', { class: 'btn', onclick: () => { ir('descargar', 'vista'); empezarDescarga(); } }, estado.descarga.corriendo ? 'Ver la descarga en marcha' : 'Descargar lo pendiente'));
   return el('div', { class: 'fila' }, periodos, lateral);
 }
 
@@ -512,7 +522,11 @@ async function cargarComparacion() {
 function vistaComparar() {
   const c = estado.comp;
   if (!c) return cargando('Leyendo la última comparación…');
-  const comparar = el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, c.hay ? 'Comparar de nuevo' : 'Comparar ahora');
+  const comparar = consulta() ? null : el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, c.hay ? 'Comparar de nuevo' : 'Comparar ahora');
+  if (!c.hay && consulta()) {
+    return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Aún no hay ninguna comparación' }),
+      el('div', { style: 'max-width: 720px', text: 'La hace ' + estado.datos.equipo.quien + ' después de cada descarga, si tiene los libros de IVA en «2. Libros contables». Cuando la haga, la verás aquí.' }));
+  }
   if (!c.hay) {
     return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Aún no has comparado con tu contabilidad' }),
       el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) de emitidas y de recibidas y déjalo en la carpeta «2. Libros contables», dentro de la carpeta de cada sociedad (o en la raíz si trae todas). La primera vez te preguntará qué columna es cada dato.' }),
@@ -556,6 +570,7 @@ function vistaSociedades() {
   if (!s) return cargando('Buscando los certificados instalados en Windows…');
   if (!s.ok) return el('div', { class: 'tarjeta', text: s.mensaje });
   const partes = [];
+  if (s.consulta) partes.push(el('div', { class: 'nota', text: 'Los certificados son los del ordenador que descarga (' + s.quien + '), que es también el que cambia las sociedades.' }));
   if (s.error) partes.push(el('div', { class: 'tarjeta' }, punto('p-mal'), s.error));
   partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
     el('thead', {}, el('tr', {}, ...['Sociedad', 'NIF', 'Certificado', 'Última descarga', 'Cerrado hasta'].map((h) => el('th', { text: h })))),
@@ -570,7 +585,7 @@ function vistaSociedades() {
       el('tbody', {}, ...s.otros.map((o) => el('tr', {}, el('td', { text: o.nombre }), el('td', { class: 'm', text: o.nif }), el('td', { class: 'm', text: o.hasta }))))));
   }
   partes.push(el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: cargarSociedades }, 'Volver a mirar'),
-    el('button', { class: 'btn2', onclick: () => { estado.conf = null; estado.confPaso = 3; ir('configurar', 'vista'); } }, 'Cambiar las sociedades')));
+    s.consulta ? null : el('button', { class: 'btn2', onclick: () => { estado.conf = null; estado.confPaso = 3; ir('configurar', 'vista'); } }, 'Cambiar las sociedades')));
   return el('div', { class: 'pila' }, ...partes);
 }
 
@@ -586,7 +601,8 @@ async function prepararConfig(paso) {
   estado.confCargando = false;
   estado.conf = { paso: 1, visto: 1, datos: { carpeta: c.carpeta, desde: c.desde, programacion: c.programacion, aviso: c.aviso },
     dias: c.dias, configurado: c.configurado, info: null, cand: null, cargandoCand: false, nuevo: { nif: '', nombre: '', pendiente: null },
-    guardando: false, hecho: null };
+    guardando: false, hecho: null, modo: c.modo, avisoOtro: false,
+    equipo: { carpeta: c.modo === 'consulta' ? c.carpeta : '', info: null, comprobando: false, uniendo: false } };
   if (paso) await irPaso(paso);
   if (estado.vista === 'configurar') pintar();
 }
@@ -610,6 +626,8 @@ async function irPaso(n) {
       const r = await api().revisar_carpeta(k.datos.carpeta);
       if (!r.ok) { cs.aviso(r.mensaje); return; }
       k.datos.carpeta = r.carpeta; k.info = r;
+      // si la carpeta ya la llena otro ordenador, se avisa antes de seguir (y un segundo «Siguiente» sigue)
+      if (r.otro && !k.avisoOtro) { k.avisoOtro = true; pintar(); cs.aviso('Esta carpeta ya la llena ' + r.otro + ': lee el aviso'); return; }
     }
     if (k.paso === 2 && !/^\d{4}([\/-]\d{1,2})?$/.test(String(k.datos.desde).trim())) { cs.aviso('Escribe un año desde 2017 (por ejemplo 2019) o año/mes (2021/05)'); return; }
     if (k.paso === 3 && !k.cand) { cs.aviso('Espera a que termine de buscar los certificados'); return; }
@@ -651,6 +669,22 @@ async function guardarConfig() {
 function vistaConfig() {
   const k = estado.conf;
   if (!k) return cargando('Leyendo la configuración…');
+  if (k.hecho && k.hecho.equipo) {
+    const r = k.hecho.resumen;
+    return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Te has unido a tu equipo' }),
+      el('div', { class: 'resumen-conf' }, ...[['Carpeta', r.carpeta], ['Sociedades', String(r.sociedades)], ['Descarga', r.quien], ['Tus Excel', r.informes]]
+        .map(([e, v]) => [el('span', { class: 'etiqueta', text: e }), el('span', { text: v })]).flat()),
+      el('div', { class: 'nota', text: 'Este ordenador solo consulta: no descarga ni compara, y no tiene descarga automática.' }),
+      el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => { estado.conf = null; ir('inicio', 'vista'); } }, 'Ir al inicio')));
+  }
+  const modo = el('div', { class: 'tarjeta pila' }, el('div', { class: 'etiqueta', text: 'Este ordenador' }),
+    el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué hace este ordenador' },
+      ...[['descarga', 'Descarga de Hacienda'], ['consulta', 'Consulta lo que descarga mi equipo']].map(([v, t]) =>
+        el('button', { class: 'seg', 'aria-pressed': k.modo === v ? 'true' : 'false', onclick: () => { k.modo = v; pintar(); } }, t))),
+    el('div', { class: 'nota', text: k.modo === 'consulta'
+      ? 'Otro ordenador del departamento descarga a una carpeta compartida (SharePoint, Teams o una unidad de red) y este la consulta, sin certificados ni descargas.'
+      : 'Este ordenador tiene los certificados de las sociedades y descarga de Hacienda.' }));
+  if (k.modo === 'consulta' && !k.hecho) return el('div', { class: 'pila' }, modo, vistaUnirse(k));
   if (k.hecho) {
     const r = k.hecho.resumen;
     return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Configuración guardada' }),
@@ -665,12 +699,47 @@ function vistaConfig() {
     el('button', { class: 'paso', 'aria-current': k.paso === i + 1 ? 'step' : 'false', disabled: i + 1 > k.visto, onclick: () => irPaso(i + 1) },
       el('span', { class: 'm num-paso', text: String(i + 1) }), t))));
   const cuerpo = [vistaPaso[k.paso - 1](k)];
+  const modoArriba = k.paso === 1 ? modo : null;
   const nav = el('div', { class: 'botones' },
     k.paso > 1 ? el('button', { class: 'btn2', onclick: () => irPaso(k.paso - 1) }, 'Atrás') : null,
     k.paso < 5 ? el('button', { class: 'btn', onclick: () => irPaso(k.paso + 1) }, 'Siguiente')
       : el('button', { class: 'btn', disabled: k.guardando, onclick: guardarConfig }, k.guardando ? 'Guardando…' : 'Guardar la configuración'),
     el('span', { class: 'nota', text: k.configurado ? 'Lo que no cambies se queda como está. Nada se guarda hasta el último paso.' : 'Nada se guarda hasta el último paso.' }));
-  return el('div', { class: 'pila' }, pasos, el('div', { class: 'tarjeta pila' }, ...cuerpo), nav);
+  return el('div', { class: 'pila' }, modoArriba, pasos, el('div', { class: 'tarjeta pila' }, ...cuerpo), nav);
+}
+
+function vistaUnirse(k) {
+  const q = k.equipo;
+  const comprobar = async () => {
+    q.comprobando = true; q.info = null; pintar();
+    const r = await api().revisar_equipo(q.carpeta);
+    q.comprobando = false;
+    if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+    q.carpeta = r.carpeta; q.info = r; pintar();
+  };
+  const unirse = async () => {
+    q.uniendo = true; pintar();
+    const r = await api().unirse_equipo(q.carpeta);
+    q.uniendo = false;
+    if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+    k.hecho = { equipo: true, resumen: r.resumen };
+    estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {};
+    cargarInicio();
+    pintar();
+  };
+  const i = q.info;
+  return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'La carpeta de tu equipo' }),
+    el('div', { style: 'color: var(--texto-2)', text: 'Elige la carpeta compartida que llena el ordenador que descarga: la que tiene dentro «1. Descargas AEAT». Si está en SharePoint o en Teams, sincronízala antes en este ordenador con OneDrive («Sincronizar», en la biblioteca).' }),
+    el('div', { class: 'filtros' },
+      campo({ value: q.carpeta, style: 'flex: 1 1 420px', 'aria-label': 'Carpeta del equipo', oninput: (ev) => { q.carpeta = ev.target.value; q.info = null; } }),
+      el('button', { class: 'btn2', onclick: async () => { const c = await api().elegir_carpeta(q.carpeta); if (c) { q.carpeta = c; await comprobar(); } } }, 'Elegir…'),
+      el('button', { class: 'btn2', disabled: q.comprobando || !q.carpeta, onclick: comprobar }, q.comprobando ? 'Comprobando…' : 'Comprobar')),
+    i ? el('div', { class: 'resumen-conf' }, ...[['Carpeta', i.carpeta], ['Sociedades', String(i.sociedades)],
+      ['Descarga', i.quien || 'aún no lo dice: actualiza Control SII en el ordenador que descarga'], ['Última descarga', i.ultima || 'ninguna todavía']]
+      .map(([e, v]) => [el('span', { class: 'etiqueta', text: e }), el('span', { class: e === 'Última descarga' ? 'm' : '', text: v })]).flat()) : null,
+    el('div', { class: 'botones' },
+      el('button', { class: 'btn', disabled: !i || q.uniendo, onclick: unirse }, q.uniendo ? 'Uniéndome…' : 'Unirme al equipo'),
+      el('span', { class: 'nota', text: 'Este ordenador dejará de descargar (y se quitará su descarga automática, si la tenía). Tus Excel se guardarán en Documentos\\Control SII.' })));
 }
 
 const vistaPaso = [
@@ -680,6 +749,7 @@ const vistaPaso = [
       campo({ value: k.datos.carpeta, style: 'flex: 1 1 420px', 'aria-label': 'Carpeta', oninput: (ev) => { k.datos.carpeta = ev.target.value; k.info = null; } }),
       el('button', { class: 'btn2', onclick: async () => { const c = await api().elegir_carpeta(k.datos.carpeta); if (c) { k.datos.carpeta = c; k.info = null; pintar(); } } }, 'Elegir…')),
     k.info && k.info.existia ? el('div', { class: 'nota' }, punto('p-ok'), 'Esta carpeta ya tiene descargas del SII (' + k.info.sociedades.length + ' sociedades): se usa tal cual y solo se bajará lo que falte.') : null,
+    k.info && k.info.otro ? el('div', { class: 'nota' }, punto('p-aviso'), 'Esta carpeta ya la llena ' + k.info.otro + '. Si este ordenador también descarga en ella, os pisaréis los ficheros. Para solo consultarla, elige arriba «Consulta lo que descarga mi equipo».') : null,
     el('div', { class: 'nota', text: 'Dentro se crean «1. Descargas AEAT», «2. Libros contables» y «3. Informes».' })),
   (k) => el('div', { class: 'pila' }, el('h2', { text: 'Desde cuándo descargar' }),
     el('div', { style: 'color: var(--texto-2)', text: 'La primera vez se descarga todo desde la fecha que elijas; después, solo lo que falte. El SII empezó en julio de 2017: si no lo sabes, deja 2017/07 y los meses sin datos se saltan.' }),
