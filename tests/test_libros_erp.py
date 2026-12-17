@@ -16,6 +16,8 @@ from controlsii import libros as L
 from controlsii import ui
 from formatos_erp import FORMATOS
 
+DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'datos')
+
 
 def _leer(ruta, hoja, libro_esperado):
     fmt = L.Formato(ruta, hoja)
@@ -52,6 +54,11 @@ def test_el_libro_se_reconoce_y_cruza_como_se_espera(clave, tmp_path):
         fmt, libro = _leer(ruta, hoja, libro_esperado)
         fs, _ = L.extraer(fmt, libro, B.SOC)
         facturas += fs
+    _comprobar(facturas, tmp_path)
+
+
+def _comprobar(facturas, tmp_path):
+    """El cruce con el SII da exactamente lo esperado, factura a factura (libros_erp.ESPERADO y SOLO_SII)."""
     facturas, _ = L.quitar_autorrepercutidas(facturas)
     res, solo, _ = _cruzar(facturas, tmp_path)
     ids = {f['num']: f['id'] for f in B.FACTURAS}
@@ -61,6 +68,21 @@ def test_el_libro_se_reconoce_y_cruza_como_se_espera(clave, tmp_path):
                                                      '')) for k in sorted(set(obtenido) | set(B.ESPERADO))
         if obtenido.get(k) != B.ESPERADO.get(k))
     assert {ids.get(s['Num_Factura']) for s in solo} == B.SOLO_SII
+
+
+def test_contasol_en_xls_antiguo(tmp_path):
+    """ContaSol guarda el libro como .xls (Excel 97-2003) y se lee tal cual (con xlrd). Los dos de tests/datos son los
+    del formato «contasol» guardados así con Excel."""
+    import shutil
+    facturas = []
+    for nombre, libro in (('XD1 2026 I.V.A. Repercutido.xls', 'E'), ('XD1 2026 I.V.A. Soportado.xls', 'R')):
+        ruta = str(tmp_path / nombre)
+        shutil.copy(os.path.join(DATOS, nombre), ruta)
+        assert L.leer_tabla(ruta)[0][1][0][4] == 'Factura'  # de verdad es un .xls: lo lee xlrd, no openpyxl
+        fmt, lb = _leer(ruta, None, libro)
+        fs, _ = L.extraer(fmt, lb, B.SOC)
+        facturas += fs
+    _comprobar(facturas, tmp_path)
 
 
 @pytest.mark.parametrize('clave', sorted(FORMATOS))

@@ -109,7 +109,7 @@ Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se ha
 
 <p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 27 facturas para revisar de 3202 comparadas, con una barra por tipo y la lista con el detalle de cada una" width="100%"></p>
 
-1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
+1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx` o `.xls`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
 2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce la sociedad aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») y la primera vez te enseña la relación para que la confirmes.
 3. En el menú, elige **Comparar con mi contabilidad**.
 
@@ -223,7 +223,7 @@ Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
 <details>
 <summary><b>No reconoce mi libro de IVA</b></summary>
 
-Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Si es un `.xls` antiguo, ábrelo en Excel y guárdalo como `.xlsx`. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
+Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
 
 </details>
 

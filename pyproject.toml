@@ -12,6 +12,7 @@ dependencies = [
   "pywebview>=5",
   "rich>=13",
   "textual>=1.0",
+  "xlrd>=2.0",
 ]
 
 [project.scripts]

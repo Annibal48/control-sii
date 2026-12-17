@@ -412,7 +412,8 @@ FORMATOS = {
     'contasol': {
         'programa': 'ContaSol · Impresión oficial > Modelos > I.V.A. > IVA Repercutido / IVA Soportado',
         'fuente': 'sdelsol.com: «CONTASOL - Importación Excel» (IVR / IVS, revisión 9, 06-11-2023) y curso ContaSol 2014. '
-                  'Las columnas del listado exportado no están publicadas: se usan las de importación. Sale como .xls',
+                  'Las columnas del listado exportado no están publicadas: se usan las de importación. Sale como .xls '
+                  '(los dos de tests/datos son así)',
         'confianza': 'deducido',
         'fichero': {'E': 'XD1 2026 I.V.A. Repercutido.xlsx', 'R': 'XD1 2026 I.V.A. Soportado.xlsx'},
         'columnas': {'E': CONTASOL, 'R': CONTASOL + [('Fecha de registro contable', 'fcont'), ('Serie', 'serie')]},
