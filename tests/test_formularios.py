@@ -226,3 +226,22 @@ def test_elegir_varios_en_consola(monkeypatch):
     assert ui.leer_numeros('todos', 3) == [0, 1, 2] and ui.leer_numeros('2-3', 3) == [1, 2]
     with pytest.raises(ValueError):
         ui.leer_numeros('uno', 3)
+
+
+def test_la_pagina_final_no_la_tapa_la_ficha(tmp_path, monkeypatch):
+    """Un formulario que termina enseguida: su página final se queda a la vista (la ficha de la opción no la tapa)."""
+    _config(tmp_path)
+    monkeypatch.setattr(P, 'estado', lambda: None)
+    monkeypatch.setitem(tui.FLUJOS, 'programar', lambda: ui.ok('Hecho en un momento'))
+
+    async def prueba():
+        app = tui.ControlSII()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.2)
+            app.action_ir('programar')
+            await _esperar(pilot, lambda: app.formulario is None)
+            await pilot.pause(0.3)
+            assert app.query_one('#paneles').current == 'formulario'
+            assert 'Hecho en un momento' in _texto(app, '#form-texto')
+            await pilot.press('escape', 'q')
+    asyncio.run(prueba())

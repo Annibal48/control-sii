@@ -504,6 +504,8 @@ class ControlSII(App):
             self.query_one(i).display = not ocultar
 
     def _mostrar(self, panel):
+        if not self.is_running:
+            return  # un aviso del menú que llega con la pantalla ya cerrándose
         if panel not in PANELES:  # una acción: su ficha
             self.query_one('#accion-txt', Static).update(
                 _texto(lambda: _ficha(panel, C.cargar(), self.descargando), self._ancho()))
@@ -621,7 +623,10 @@ class ControlSII(App):
             return
         self.query_one('#paneles', ContentSwitcher).current = 'formulario'
         opciones = self.query_one('#opciones', OptionList)
-        opciones.highlighted = opciones.get_option_index(clave)  # el menú marca la opción abierta
+        # el menú marca la opción abierta, sin avisar de «opción marcada»: ese aviso puede llegar con el formulario
+        # ya terminado y pondría la ficha de la opción encima de su página final
+        with opciones.prevent(OptionList.OptionHighlighted):
+            opciones.highlighted = opciones.get_option_index(clave)
         opciones.disabled = True
         self.formulario = Puente(self, max(self.query_one('#contenido').size.width - 9, 60))
         self._form_trabajando('', None)
