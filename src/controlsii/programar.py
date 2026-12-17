@@ -100,8 +100,11 @@ def crear(prog):
 
 
 def borrar():
-    cod, out, err = _ps(f'$t = Get-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
-                        f'if ($t) {{ Unregister-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -Confirm:$false; "borrada" }}')
+    """Quita la tarea programada. Si no había ninguna, también vale (True): no queda nada programado."""
+    cod, out, err = _ps("$ErrorActionPreference = 'Stop'; "
+                        f'$t = Get-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
+                        f'if ($t) {{ Unregister-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -Confirm:$false; "borrada" }} '
+                        'else { "no había ninguna" }; exit 0')
     if cod != 0:
         return False, 'No he podido quitar la tarea: ' + (err.splitlines() or [''])[0]
     return True, out

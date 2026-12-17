@@ -3,6 +3,7 @@ import csv
 import json
 import os
 import re
+import time
 
 DIR_APP = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'ControlSII')
 DIR_TRABAJO = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'trabajo')
@@ -70,7 +71,15 @@ def guardar(cfg):
     tmp = ruta_config() + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, ruta_config())
+    # Windows niega a veces la sustitución un instante (el antivirus o el indexador revisando el fichero): se reintenta
+    for intento in range(6):
+        try:
+            os.replace(tmp, ruta_config())
+            return
+        except PermissionError:
+            if intento == 5:
+                raise
+            time.sleep(0.2 * (intento + 1))
 
 
 def es_carpeta_descargas(ruta):

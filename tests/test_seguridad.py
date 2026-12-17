@@ -304,3 +304,38 @@ def test_el_instalador_abre_la_version_nueva_al_actualizar():
     paso = ps1[ps1.index('if ($env:CONTROLSII_SIN_ASISTENTE) {'):ps1.index('# 6. asistente')]
     assert 'if ($habia)' in paso and 'Start-Process -FilePath $exe' in paso and "$env:CONTROLSII_ABIERTO = '1'" in paso
     assert ps1.index('Control SII actualizado') < ps1.index('Start-Process -FilePath $exe')  # solo tras instalar bien
+
+
+# ------------------------------------------------------------------ guardar la configuración y quitar la tarea
+def test_guardar_reintenta_si_windows_lo_niega_un_momento(monkeypatch):
+    cfg = C.nueva()
+    reales, fallos = os.replace, []
+
+    def replace(a, b):
+        if len(fallos) < 2:
+            fallos.append(1)
+            raise PermissionError(5, 'Acceso denegado')
+        reales(a, b)
+    monkeypatch.setattr(C.os, 'replace', replace)
+    monkeypatch.setattr(C.time, 'sleep', lambda s: None)
+    cfg['grupo'] = 'Tras dos intentos'
+    C.guardar(cfg)
+    assert len(fallos) == 2 and C.cargar()['grupo'] == 'Tras dos intentos'
+
+
+def test_guardar_acaba_avisando_si_sigue_bloqueado(monkeypatch):
+    def replace(a, b):
+        raise PermissionError(5, 'Acceso denegado')
+    monkeypatch.setattr(C.os, 'replace', replace)
+    monkeypatch.setattr(C.time, 'sleep', lambda s: None)
+    with pytest.raises(PermissionError):
+        C.guardar(C.nueva())
+
+
+def test_quitar_una_tarea_que_no_existe_vale(monkeypatch):
+    ordenes = []
+    monkeypatch.setattr(P, '_ps', lambda s: ordenes.append(s) or (0, 'no había ninguna', ''))
+    assert P.borrar() == (True, 'no había ninguna')
+    assert 'exit 0' in ordenes[0] and "$ErrorActionPreference = 'Stop'" in ordenes[0]  # un fallo real sí da error
+    monkeypatch.setattr(P, '_ps', lambda s: (1, '', 'Acceso denegado'))
+    assert P.borrar() == (False, 'No he podido quitar la tarea: Acceso denegado')
