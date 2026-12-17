@@ -34,6 +34,8 @@ Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Ex
 
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
+Todo esto es posible gracias a los servicios que la **Agencia Tributaria (AEAT)** pone a disposición de los contribuyentes en su sede electrónica para el [Suministro Inmediato de Información (SII)](https://sede.agenciatributaria.gob.es/Sede/iva/suministro-inmediato-informacion.html): la exportación de los libros registro y el servicio web de consulta de las facturas que los proveedores han declarado. Control SII solo los usa para consultar, con el certificado de cada sociedad. No es una herramienta oficial de la AEAT ni está respaldada por ella.
+
 ## En qué se diferencia
 
 Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEAT: son módulos de un ERP concreto (como los de [Odoo](https://github.com/OCA/l10n-spain) o Tryton) o librerías para programadores en Python, PHP, .NET o Node. Control SII hace el camino contrario: **consulta lo que Hacienda tiene registrado y lo compara con tu contabilidad**.
@@ -268,6 +270,6 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 
 ---
 
-Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT.
+Hecho por [Álvaro Villasclaras](https://github.com/alvarovillasclaras). Licencia MIT. Usa los servicios del SII de la Agencia Tributaria; no es una herramienta oficial de la AEAT.
 
 </div>
