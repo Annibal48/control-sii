@@ -184,6 +184,11 @@ def cmd_problema(a):
     return problema.enviar(C.cargar())
 
 
+def cmd_ventana(a):
+    from controlsii import ventana
+    return ventana.ejecutar()
+
+
 def cmd_actualizar(a):
     from controlsii import actualizar
     ui.titulo('Buscar actualizaciones')
@@ -375,6 +380,7 @@ def main(argv=None):
     sp.add_parser('estado', help='resumen de la configuración')
     sp.add_parser('abrir', help='abrir la carpeta de descargas')
     sp.add_parser('ayuda', help='ayuda para usar el programa')
+    sp.add_parser('ventana', help='abrir la ventana de escritorio (en construcción)')
     sp.add_parser('problema', help='preparar un informe de un problema (con los datos tapados) y abrirlo en tu correo')
     sp.add_parser('desinstalar', help='quitar la descarga automática y explicar cómo desinstalar')
     a = ap.parse_args(argv)
@@ -382,7 +388,7 @@ def main(argv=None):
         if not a.cmd:
             return sys.exit(menu(a.clasico))
         f = {'configurar': cmd_configurar, 'descargar': cmd_descargar, 'cruzar': cmd_cruzar, 'actualizar': cmd_actualizar,
-             'extraer': cmd_extraer, 'intragrupo': cmd_intragrupo, 'problema': cmd_problema,
+             'extraer': cmd_extraer, 'intragrupo': cmd_intragrupo, 'problema': cmd_problema, 'ventana': cmd_ventana,
              'certificados': cmd_certificados,
              'programar': cmd_programar, 'estado': cmd_estado, 'abrir': cmd_abrir, 'desinstalar': cmd_desinstalar,
              'ayuda': cmd_ayuda}[a.cmd]

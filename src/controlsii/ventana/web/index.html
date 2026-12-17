@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Control SII</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="menu" aria-label="Menú">
+    <div class="marca">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="6" fill="#1F4E79"></rect><path d="M8 9h12M8 14h12M8 19h12M13 9v10" stroke="#fff" stroke-width="1.5" stroke-linecap="round"></path></svg>
+      <div><div class="marca-nombre">Control SII</div><div class="marca-sub">Libros del SII de tus sociedades</div></div>
+    </div>
+    <div id="opciones"></div>
+    <div class="pie-menu"><span id="version">Versión</span> · Álvaro Villasclaras<br>Solo consulta: no envía nada a Hacienda</div>
+  </nav>
+  <main id="contenido" tabindex="-1"></main>
+</div>
+<div id="aviso" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
