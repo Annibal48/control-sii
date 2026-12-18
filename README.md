@@ -51,6 +51,8 @@ Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEA
 | **Varias sociedades** | Las del ERP, cada una con su configuración | Todas a la vez, con consolidado y cruce intragrupo |
 | **Riesgo al probarlo** | Puede presentar o modificar registros | Ninguno: solo consulta |
 
+Hay también servicios de pago que cotejan con la AEAT, normalmente como parte de una plataforma de envío al SII en la nube. Control SII es gratuito, se ejecuta en tu ordenador (los datos y los certificados no salen de él) y no envía nada, así que complementa al programa con el que ya presentas.
+
 ## Instalación (2 minutos)
 
 1. Abre **PowerShell**: pulsa la tecla Windows, escribe `PowerShell` y pulsa Intro.
