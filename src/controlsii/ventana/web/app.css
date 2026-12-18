@@ -143,9 +143,28 @@ kbd { display: inline-block; padding: 0 6px; border-radius: 4px; background: #ff
 .varios { max-height: 360px; overflow-y: auto; }
 .varios td:first-child { width: 40px; }
 
-/* ayuda */
-.ayuda { display: grid; grid-template-columns: 240px 1fr; gap: 24px; align-items: start; }
-.temas { display: flex; flex-direction: column; gap: 2px; }
+/* ayuda: los temas a la izquierda (con su buscador) y el tema como un artículo, con la letra de la ventana */
+.ayuda { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 32px; align-items: start; }
+.ayuda-lado { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; }
+.ayuda-lado .campo { width: 100%; }
+.ayuda-temas { display: flex; flex-direction: column; gap: 2px; }
+.ayuda-temas .opcion { height: auto; min-height: 36px; padding: 8px 12px; line-height: 20px; white-space: normal; }
+.ayuda-grupo { font-size: 12px; line-height: 16px; color: var(--texto-3); padding: 12px 12px 4px; }
+.ayuda-web { align-self: flex-start; margin: 4px 12px 0; }
+.ayuda-tema { max-width: 840px; padding: 28px 32px 32px; }
+.ayuda-tema h2 { font-size: 20px; line-height: 28px; }
+.ayuda-resumen { margin: 4px 0 20px; color: var(--texto-2); }
+.ayuda-tema h3 { margin: 24px 0 8px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.ayuda-tema p { margin: 0 0 12px; line-height: 22px; }
+.ayuda-tema ul, .ayuda-tema ol { display: flex; flex-direction: column; gap: 8px; margin: 0 0 16px; padding-left: 20px; }
+.ayuda-tema li { line-height: 22px; padding-left: 4px; }
+.ayuda-tema strong { font-weight: 600; }
+.ayuda-nota { margin: 16px 0; padding: 12px 16px; border-radius: 8px; background: var(--realce); line-height: 22px; }
+.ayuda-tabla { margin: 4px 0 16px; }
+.ayuda-tabla td { line-height: 20px; }
+.ayuda-clave { width: 1%; white-space: nowrap; font-weight: 500; }
+.ayuda-ir { margin-top: 24px; }
+.codigo { padding: 1px 6px; border-radius: 4px; background: var(--realce); font: 13px var(--mono); overflow-wrap: anywhere; }
 
 /* fase 2: filtros, barras apiladas y tablas largas */
 .filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }

@@ -573,19 +573,25 @@ class Api:
         return datos
 
     def texto(self, clave):
-        """Pantallas de solo lectura, en HTML: sociedades (certificados) o un tema de la ayuda."""
+        """Pantallas de solo lectura, en HTML: sociedades (certificados)."""
         from controlsii import cli
         if clave == 'sociedades':
             return pintado(lambda: cli.cmd_certificados(None))
-        if clave == 'ayuda':
-            from controlsii import ayuda
-            temas = []
-            for titulo, cuerpo in ayuda.temas(C.cargar()):
-                if cuerpo is None:
-                    continue
-                temas.append({'titulo': titulo, 'html': pintado(lambda c=cuerpo: ayuda._cuerpo(c))})
-            return temas
         return ''
+
+    def ayuda(self):
+        """La ayuda por grupos y temas, en bloques que la ventana pinta con su estilo (ayuda.guia), con las carpetas de
+        este ordenador."""
+        from controlsii import ayuda
+        return {'grupos': ayuda.guia(C.cargar()), 'version': __version__}
+
+    def abrir_guia(self):
+        """La guía completa (el README de GitHub) en el navegador: siempre esa dirección, nunca otra que llegue de fuera."""
+        from controlsii import ayuda
+        if not os.environ.get('CONTROLSII_SIN_VENTANAS'):
+            import webbrowser
+            webbrowser.open(ayuda.GUIA)
+        return True
 
     def abrir_carpeta(self):
         cfg = C.cargar()
@@ -1024,9 +1030,14 @@ class Api:
         p.respuestas.put(valor)
         return True
 
-    def cancelar(self):
+    def cancelar(self, esperar=False):
+        """Cancela el flujo abierto. esperar: hasta que se cierre (unos segundos como mucho), para poder abrir otra cosa
+        justo después, como al irse a otra pantalla con una pregunta sin contestar."""
         p = self._puente
         if p is None:
             return False
         p.cancelado = True
+        fin = time.monotonic() + (3 if esperar else 0)
+        while self._puente is p and time.monotonic() < fin:
+            time.sleep(0.05)
         return True

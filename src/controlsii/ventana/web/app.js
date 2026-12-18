@@ -75,7 +75,7 @@ const MENU = [
                  ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
   ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'vista'],
-               ['ayuda', 'Ayuda', 'texto'], ['problema', 'Enviar un problema', 'flujo']]],
+               ['ayuda', 'Ayuda', 'vista'], ['problema', 'Enviar un problema', 'flujo']]],
 ];
 const TITULOS = {
   inicio: ['Inicio', 'Qué tienes descargado de cada sociedad'],
@@ -87,7 +87,7 @@ const TITULOS = {
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
-  ayuda: ['Ayuda', 'Lo básico para usarlo'],
+  ayuda: ['Ayuda', 'Cómo funciona cada pantalla, con las carpetas de este ordenador'],
   problema: ['Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú'],
   extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
 };
@@ -117,6 +117,7 @@ const estado = {
   comp: null, compFiltro: 'todas',
   socs: null,
   est: { f: null, r: null, cargando: false },  // estadísticas
+  ayuda: { g: null, tema: 'que-hace', busca: '' },  // grupos de temas (ayuda.guia), el tema abierto y lo buscado
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
   nueva: null, nuevaOculta: false,  // versión nueva en GitHub
 };
@@ -146,6 +147,16 @@ function pintarMenu() {
     }
   }
   marcaDescarga();
+  marcaFlujo();
+}
+
+// un flujo que sigue trabajando mientras se mira otra pantalla: su opción del menú lleva el punto que late
+function marcaFlujo() {
+  for (const m of document.querySelectorAll('.opcion .en-flujo')) m.remove();
+  const f = estado.flujo;
+  if (!f || f.fin || estado.vista === 'flujo') return;
+  const b = document.querySelector('.opcion[data-clave="' + f.clave + '"]');
+  if (b) b.append(el('span', { class: 'en-curso en-flujo', title: 'Sigue trabajando' }, puntoVivo()));
 }
 
 // mientras descarga, «Descargar de Hacienda» lleva un punto que late y por qué sociedad va, en cualquier pantalla.
@@ -171,9 +182,19 @@ async function ir(clave, tipo) {
     cs.aviso(ok ? 'Abierta en el Explorador de Windows' : 'La carpeta aún no existe: configura Control SII primero');
     return;
   }
-  if (estado.flujo && !estado.flujo.fin && estado.flujo.clave !== clave) {
-    cs.aviso('Termina o cancela «' + TITULOS[estado.flujo.clave][0] + '» antes de abrir otra cosa');
-    return;
+  const f = estado.flujo;
+  if (f && !f.fin && f.clave !== clave) {
+    if (f.spec && !f.ocupado) {
+      // esperando una respuesta: irse a otra pantalla es cancelarlo, como Esc (lo que ya estuviera guardado se mantiene)
+      f.ocupado = true;
+      await api().cancelar(true);
+      estado.flujo = null;
+      cs.aviso('«' + TITULOS[f.clave][0] + '» cancelado');
+    } else if (tipo === 'flujo') {  // trabajando, y se pide otro: solo uno a la vez
+      cs.aviso('«' + TITULOS[f.clave][0] + '» sigue trabajando: cuando termine podrás abrir «' + TITULOS[clave][0] + '»');
+      return;
+    }
+    // trabajando y se va a otra pantalla: sigue por detrás; su opción del menú lleva un punto y el resultado espera allí
   }
   if (estado.flujo && estado.flujo.clave === clave && !estado.flujo.fin) { estado.vista = 'flujo'; pintar(); return; }
   if (tipo === 'flujo') {
@@ -188,6 +209,7 @@ async function ir(clave, tipo) {
     if (clave === 'inicio') cargarInicio();
     if (clave === 'datos') prepararDatos();
     if (clave === 'estadisticas') prepararEst();
+    if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
@@ -1053,7 +1075,7 @@ async function guardarConfig() {
   k.guardando = false;
   if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
   k.hecho = r;
-  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {};
+  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {}; estado.ayuda.g = null;
   cargarInicio();
   pintar();
 }
@@ -1115,7 +1137,7 @@ function vistaUnirse(k) {
     q.uniendo = false;
     if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
     k.hecho = { equipo: true, resumen: r.resumen };
-    estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {};
+    estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.textos = {}; estado.ayuda.g = null;
     cargarInicio();
     pintar();
   };
@@ -1215,7 +1237,12 @@ cs.flujo = (m) => {
     if (f.clave === 'comparar') estado.comp = null;
     if (f.clave === 'configurar') { estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; }
   }
-  if (estado.vista === 'flujo') { pintar(); enfocar(); }
+  if (estado.vista === 'flujo') { pintar(); enfocar(); return; }
+  // sigue por detrás mientras se mira otra pantalla: avisa cuando termina o cuando pregunta algo
+  const nombre = '«' + TITULOS[f.clave][0] + '»';
+  if (m.tipo === 'fin') cs.aviso(nombre + (m.estado === 'ok' ? ' ha terminado' : m.estado === 'cancelado' ? ' se ha cancelado' : ' ha terminado con un error'));
+  else if (m.tipo === 'pregunta') cs.aviso(nombre + ' espera tu respuesta: está en su opción del menú');
+  if (m.tipo !== 'pagina') pintarMenu();
 };
 
 function enfocar() {
@@ -1299,21 +1326,84 @@ function formulario(s) {
   return caja;
 }
 
-// ------------------------------------------------------------------ ayuda
+// ------------------------------------------------------------------ textos de solo lectura
 async function cargarTexto(clave) {
   if (estado.textos[clave]) return;
   estado.textos[clave] = await api().texto(clave);
-  if (clave === 'ayuda') estado.temaAyuda = 0;
   if (estado.vista === clave) pintar();
 }
 
+// ------------------------------------------------------------------ ayuda
+// El contenido viene de Python (ayuda.guia), el mismo que la consola, en bloques: aquí se pinta con el estilo de la
+// ventana. Dentro del texto: **negrita**, `ruta o cifra` y [[tecla]]. Todo con textContent, nunca HTML
+async function prepararAyuda() {
+  if (!estado.ayuda.g) estado.ayuda.g = (await api().ayuda()).grupos;
+  if (estado.vista === 'ayuda') pintar();
+}
+
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function textoTema(t) {
+  const partes = [t.titulo, t.resumen];
+  for (const [, c] of t.bloques) partes.push(typeof c === 'string' ? c : Array.isArray(c) ? c.join(' ') : c.filas.flat().join(' '));
+  return sinTildes(partes.join(' ').replace(/\*\*|`|\[\[|\]\]/g, ''));
+}
+
+function marcas(texto) {
+  return String(texto).split(/(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/).filter(Boolean).map((p) =>
+    p.startsWith('**') && p.endsWith('**') ? el('strong', { text: p.slice(2, -2) })
+      : p.startsWith('`') && p.endsWith('`') ? el('span', { class: 'codigo', text: p.slice(1, -1) })
+        : p.startsWith('[[') && p.endsWith(']]') ? el('kbd', { text: p.slice(2, -2) }) : document.createTextNode(p));
+}
+
+function articuloAyuda(t) {
+  if (!t) return [el('h2', { text: 'Nada con esas palabras' }), el('p', { class: 'ayuda-resumen', text: 'Prueba con otras, o borra la búsqueda para ver todos los temas.' })];
+  const partes = [el('h2', { class: 'ayuda-titulo', text: t.titulo }), el('p', { class: 'ayuda-resumen', text: t.resumen })];
+  for (const [tipo, c] of t.bloques) {
+    if (tipo === 'h') partes.push(el('h3', {}, ...marcas(c)));
+    else if (tipo === 'p') partes.push(el('p', {}, ...marcas(c)));
+    else if (tipo === 'nota') partes.push(el('div', { class: 'ayuda-nota' }, ...marcas(c)));
+    else if (tipo === 'lista') partes.push(el('ul', {}, ...c.map((x) => el('li', {}, ...marcas(x)))));
+    else if (tipo === 'pasos') partes.push(el('ol', {}, ...c.map((x) => el('li', {}, ...marcas(x)))));
+    else if (tipo === 'tabla') {
+      partes.push(el('table', { class: 'tabla ayuda-tabla' },
+        el('thead', {}, el('tr', {}, ...c.columnas.map((h) => el('th', { text: h })))),
+        el('tbody', {}, ...c.filas.map((f) => el('tr', {}, ...f.map((x, i) => el('td', { class: i === 0 ? 'ayuda-clave' : null }, ...marcas(x))))))));
+    }
+  }
+  if (t.ir) {
+    const [clave, tipo] = t.ir;
+    partes.push(el('div', { class: 'botones ayuda-ir' }, el('button', { class: 'btn2', onclick: () => ir(clave, tipo) },
+      tipo === 'accion' ? 'Abrir la carpeta' : 'Ir a «' + TITULOS[clave][0] + '»')));
+  }
+  return partes;
+}
+
+// la lista y el tema se rehacen en su sitio: al escribir en el buscador, el cuadro no pierde el foco
+function rellenarAyuda(lista = $('#ayuda-lista'), caja = $('#ayuda-tema')) {
+  const a = estado.ayuda;
+  if (!a.g || !lista || !caja) return;
+  const q = sinTildes(a.busca.trim());
+  const grupos = a.g.map((g) => ({ grupo: g.grupo, temas: g.temas.filter((t) => !q || textoTema(t).includes(q)) })).filter((g) => g.temas.length);
+  const visibles = grupos.flatMap((g) => g.temas);
+  const actual = visibles.find((t) => t.clave === a.tema) || visibles[0] || null;
+  lista.replaceChildren(...grupos.flatMap((g) => [el('div', { class: 'ayuda-grupo', text: g.grupo }),
+    ...g.temas.map((t) => el('button', { class: 'opcion', 'aria-current': actual && t.clave === actual.clave ? 'page' : 'false',
+      onclick: () => { a.tema = t.clave; rellenarAyuda(); $('#contenido').scrollTop = 0; } }, t.titulo))]));
+  caja.replaceChildren(...articuloAyuda(actual));
+}
+
 function vistaAyuda() {
-  const temas = estado.textos.ayuda;
-  if (!temas) return cargando('Abriendo la ayuda…');
-  const i = estado.temaAyuda || 0;
+  const a = estado.ayuda;
+  if (!a.g) return cargando('Abriendo la ayuda…');
+  const busca = el('input', { class: 'campo', type: 'search', value: a.busca, placeholder: 'Buscar en la ayuda', 'aria-label': 'Buscar en la ayuda',
+    oninput: (ev) => { a.busca = ev.target.value; rellenarAyuda(); } });
+  const lista = el('nav', { class: 'ayuda-temas', id: 'ayuda-lista', 'aria-label': 'Temas de la ayuda' });
+  const caja = el('article', { class: 'tarjeta ayuda-tema', id: 'ayuda-tema' });
+  rellenarAyuda(lista, caja);
   return el('div', { class: 'ayuda' },
-    el('div', { class: 'temas' }, ...temas.map((t, j) => el('button', { class: 'opcion', 'aria-current': j === i ? 'page' : 'false', onclick: () => { estado.temaAyuda = j; pintar(); } }, t.titulo))),
-    el('pre', { class: 'pagina' }, html(temas[i].html)));
+    el('div', { class: 'ayuda-lado' }, busca, lista,
+      el('button', { class: 'enlace ayuda-web', onclick: () => api().abrir_guia() }, 'La guía completa, en internet')),
+    caja);
 }
 
 // ------------------------------------------------------------------ teclado y arranque

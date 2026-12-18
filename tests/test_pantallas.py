@@ -64,6 +64,16 @@ def test_ayuda_todos_los_temas(monkeypatch):
     assert ayuda.mostrar({'rutas': {}}) == 0
     texto = buf.getvalue()
     assert 'Solo consulta' in texto and 'fuera del SII' in texto and 'Escribe un número del 0' in texto
+    assert '**' not in texto and '[[' not in texto and '`' not in texto  # las marcas de la ventana, convertidas
+
+
+def test_la_ayuda_de_la_consola_sale_del_mismo_contenido():
+    """Un solo contenido (ayuda.guia) para la ventana y la consola: mismos temas, en el mismo orden, con las carpetas
+    de este ordenador."""
+    cfg = {'rutas': {'libros_contables': r'C:\Datos\Libros'}, 'carpeta_datos': r'C:\Datos'}
+    lista = ayuda.temas(cfg)
+    assert [t for t, _ in lista[:-1]] == [t['titulo'] for g in ayuda.guia(cfg) for t in g['temas']]
+    assert any(r'C:\Datos\Libros' in (c or '') for _, c in lista)
 
 
 def test_comando_ayuda_registrado(monkeypatch):

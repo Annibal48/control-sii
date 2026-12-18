@@ -169,6 +169,38 @@ def test_el_titulo_del_flujo_no_se_repite(monkeypatch):
     b.responder('z')
 
 
+def test_irse_de_una_pregunta_la_cancela_y_deja_abrir_otra(monkeypatch):
+    """Al irse a otra pantalla con una pregunta sin contestar, la ventana cancela el flujo y espera a que se cierre
+    (cancelar(True)): justo después se puede abrir otro, sin «Ya hay algo abierto»."""
+    monkeypatch.setattr(A, '_flujos', lambda: {'problema': lambda: ui.preguntar('Uno', ''),
+                                               'programar': lambda: ui.preguntar('Dos', '')})
+    a = _api()
+    assert a.flujo('problema') == {'ok': True}
+    _esperar(lambda: a._puente and a._puente.esperando)
+    assert a.cancelar(True) and a._puente is None
+    assert a.flujo('programar') == {'ok': True}
+    _esperar(lambda: a._puente and a._puente.esperando)
+    assert a.cancelar(True) and a._puente is None
+
+
+def test_la_ayuda_de_la_ventana():
+    """La ayuda llega por grupos y temas en bloques que la ventana sabe pintar; cada botón lleva a una pantalla que existe."""
+    d = A.Api().ayuda()
+    json.dumps(d)
+    temas = [t for g in d['grupos'] for t in g['temas']]
+    assert len(temas) >= 15 and len({t['clave'] for t in temas}) == len(temas) and temas[0]['titulo'] == 'Qué hace Control SII'
+    js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+    for t in temas:
+        assert t['titulo'] and t['resumen'] and t['bloques'], t['clave']
+        if t['ir']:
+            assert t['ir'][0] == 'carpeta' or re.search(r'\n  %s: \[' % t['ir'][0], js), t['ir']  # está en TITULOS
+        for tipo, c in t['bloques']:
+            assert tipo in {'p', 'h', 'nota', 'lista', 'pasos', 'tabla'}, tipo
+            textos = [c] if isinstance(c, str) else c if isinstance(c, list) else [x for f in c['filas'] for x in f]
+            for s in textos:
+                assert s.count('**') % 2 == 0 and s.count('`') % 2 == 0 and s.count('[[') == s.count(']]'), s
+
+
 def test_cancelar_un_flujo(monkeypatch):
     llego = []
 

@@ -53,7 +53,7 @@ PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intrag
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, y la primera pregunta de
 # «Enviar un problema»
 EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio',
-          'problema']
+          'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -435,7 +435,10 @@ def grabar(cfg):
                'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
                'intragrupo': a.intragrupo(*intra), 'intra': intra,
                'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), cfg))),
-               'problema': primera_pregunta('problema')}
+               'problema': primera_pregunta('problema'),
+               # la ayuda trae las carpetas de este ordenador: en la captura, las de Ana (como CARPETA_LUIS)
+               'ayuda': json.loads(json.dumps(a.ayuda(), ensure_ascii=False).replace(
+                   json.dumps(DEMO)[1:-1], json.dumps(r'C:\Users\ana\Documents')[1:-1]))}
     # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
     propia = os.environ['SII_CONFIG']
     os.environ['SII_CONFIG'] = os.path.join(DEMO, 'luis', 'config.json')
@@ -484,6 +487,7 @@ window.pywebview = { api: {
   estadisticas: () => copia(DEMO.estadisticas),
   sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
   descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
+  ayuda: () => copia(DEMO.ayuda), abrir_guia: () => copia(true), cancelar: () => copia(true),
   config_actual: () => copia({ configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
     programacion: { frecuencia: 'manual', dia: 0, hora: '09:00' }, aviso: 'siempre',
     dias: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }),
@@ -506,9 +510,17 @@ setTimeout(async () => {
     pintar();
     return;
   }
-  if (PANTALLA === 'problema') {  // «Enviar un problema»: su primera página y el cuadro para escribir, los de verdad
+  if (PANTALLA === 'problema' || PANTALLA === 'problema-salir') {  // su primera página y el cuadro, los de verdad
     estado.flujo = { clave: 'problema', html: DEMO.problema.html, spec: DEMO.problema.spec, fin: null, ocupado: false };
     estado.vista = 'flujo';
+    pintar();
+    if (PANTALLA === 'problema-salir') await ir('inicio', 'vista');  // irse sin contestar: se cancela solo
+    return;
+  }
+  if (PANTALLA === 'ayuda' || PANTALLA === 'ayuda-carpetas') {  // un tema con subtítulos, listas y una tabla; y las carpetas
+    await ir('ayuda', 'vista');
+    await prepararAyuda();
+    estado.ayuda.tema = PANTALLA === 'ayuda' ? 'descargar' : 'carpetas';
     pintar();
     return;
   }
