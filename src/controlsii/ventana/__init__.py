@@ -50,12 +50,15 @@ def ejecutar():
         from controlsii import ui
         ui.error('Falta la librería de la ventana (pywebview). Actualiza Control SII: control-sii actualizar')
         return 2
+    from controlsii.ventana import geometria as G
     from controlsii.ventana.api import TITULO, Api
     _identidad()
     api = Api()
-    ventana = webview.create_window(TITULO, url=Path(WEB, 'index.html').as_uri(), js_api=api, width=1280,
-                                    height=820, min_size=(980, 640), background_color='#F5F6F8', text_select=True)
+    sitio = G.inicial(G.areas(), G.cargar())  # a la medida de la pantalla, o como se dejó la última vez
+    ventana = webview.create_window(TITULO, url=Path(WEB, 'index.html').as_uri(), js_api=api, min_size=G.MINIMO,
+                                    background_color='#F5F6F8', text_select=True, **sitio)
     api._ventana = ventana
     ventana.events.closing += api._cerrando
+    ventana.events.closing += G.al_cerrar(ventana)
     webview.start(private_mode=True, icon=ICONO)
     return 0

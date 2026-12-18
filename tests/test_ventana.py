@@ -642,7 +642,9 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
     v = creadas[0]
     assert v.titulo == 'Control SII' and v.k['url'].startswith('file:///') and v.k['url'].endswith('/web/index.html')
     assert isinstance(v.k['js_api'], A.Api) and v.k['js_api']._ventana is v
-    assert v.events.closing.manejadores == [v.k['js_api']._cerrando]
+    # primero, el que impide cerrar con una descarga en marcha; después, el que apunta el tamaño (test_geometria)
+    assert v.events.closing.manejadores[0] == v.k['js_api']._cerrando and len(v.events.closing.manejadores) == 2
+    assert v.k['maximized'] and v.k['width'] == 1280  # sin lista de pantallas: maximizada, para que quepa seguro
     assert arranques == [{'private_mode': True, 'icon': V.ICONO}] and os.path.isfile(V.ICONO)
 
 
