@@ -238,9 +238,14 @@ function pintar() {
 }
 
 // ------------------------------------------------------------------ versión nueva
+const CADA_VERSION = 4 * 60 * 60 * 1000;  // con la ventana abierta, se vuelve a mirar cada 4 horas
+
 async function buscarVersion() {
-  const r = await api().actualizacion();
-  if (r.hay) { estado.nueva = r; pintar(); }
+  if (estado.nueva) return;  // ya se ha avisado (aunque se haya dejado para «Más tarde»)
+  try {
+    const r = await api().actualizacion();
+    if (r.hay) { estado.nueva = r; pintar(); }
+  } catch (e) { /* sin conexión o sin respuesta: se mirará la próxima vez */ }
 }
 
 function avisoVersion() {
@@ -1423,6 +1428,7 @@ function arrancar() {
   pintar();
   cargarInicio();
   buscarVersion();
+  setInterval(buscarVersion, CADA_VERSION);  // quien la deja abierta días también se entera de las versiones nuevas
 }
 window.addEventListener('pywebviewready', arrancar);
 if (window.pywebview && window.pywebview.api) arrancar();

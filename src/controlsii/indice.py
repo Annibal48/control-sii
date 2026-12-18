@@ -294,36 +294,44 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500):
             'suma': {'base': round(base, 2), 'cuota': round(cuota, 2), 'total': round(total, 2)}}
 
 
-def para_estadisticas(dir_cons, desde, hasta, nif=None):
-    """Las facturas de cada libro cuyo periodo del SII va de desde a hasta (de una sociedad o de todas), con los campos
-    que espera estadisticas.calcular (los mismos que estadisticas.facturas). Devuelve (emitidas, recibidas)."""
+# lo que lee filas_estadisticas de cada libro, en el orden de estadisticas.CAMPOS (en las emitidas, el registro
+# contable, la ISP y lo deducible no cuentan y van vacíos)
+_ESTADISTICAS = {
+    'emitidas': 'nif_soc, sociedad, periodo, expedicion, presentacion, NULL, num, nif_norm, nombre, base, cuota, total, '
+                'recargo, 0.0, 0.0, estado, anulada, cuadre',
+    'recibidas': 'nif_soc, sociedad, periodo, expedicion, presentacion, registro, num, nif_norm, nombre, base, cuota, '
+                 'total, recargo, isp, deducible, estado, anulada, cuadre'}
+
+
+class _Lectura:
+    """Lo que devuelve filas_estadisticas: «with … as (emitidas, recibidas)». Al salir, cierra la conexión."""
+
+    def __init__(self, db, where, args):
+        self.db, self.where, self.args = db, where, args
+
+    def _libro(self, lib):
+        tabla = _tabla(self.db, self.where, [lib] + self.args, [lib])
+        yield from self.db.execute('SELECT %s FROM %s WHERE %s ORDER BY rowid'  # el orden del CSV, como al leerlo
+                                   % (_ESTADISTICAS[lib], tabla, self.where), [lib] + self.args)
+
+    def __enter__(self):
+        return self._libro('emitidas'), self._libro('recibidas')
+
+    def __exit__(self, *error):
+        self.db.close()
+
+
+def filas_estadisticas(dir_cons, desde, hasta, nif=None):
+    """Las facturas de cada libro cuyo periodo del SII va de desde a hasta (de una sociedad o de todas), para
+    estadisticas.calcular_filas: «with filas_estadisticas(…) as (emitidas, recibidas)», dos iterables de tuplas con los
+    campos de estadisticas.CAMPOS (los de estadisticas.facturas, con las fechas en texto aaaa-mm-dd). Se van leyendo del
+    índice según se recorren, primero las emitidas: ni todas en memoria ni un diccionario por factura, que con un millón
+    de facturas eran más de 1 GB y la mitad del tiempo. El índice se pone al día (o falla con SinIndice) al llamarla."""
     where, args = 'libro = ? AND periodo BETWEEN ? AND ?', [desde.isoformat(), hasta.isoformat()]
     if nif:
         where += ' AND nif_soc = ?'
         args.append(nif)
-    db = _consulta(dir_cons)
-    out = {}
-    dia = date.fromisoformat
-    try:
-        for lib in LIBROS:
-            filas = []
-            tabla = _tabla(db, where, [lib] + args, [lib])
-            for (nif_soc, soc, per, fexp, pres, reg, num, nif_c, nombre, base, cuota, total, recargo, isp, ded, estado,
-                 anulada, cuadre) in db.execute(
-                    'SELECT nif_soc, sociedad, periodo, expedicion, presentacion, registro, num, nif_norm, nombre, base, '
-                    'cuota, total, recargo, isp, deducible, estado, anulada, cuadre FROM %s WHERE %s '
-                    'ORDER BY rowid' % (tabla, where), [lib] + args):  # el orden del CSV, como al leerlo
-                r = {'nif_soc': nif_soc, 'sociedad': soc, 'periodo': dia(per), 'expedicion': fexp and dia(fexp),
-                     'presentacion': pres and dia(pres), 'num': num, 'nif': nif_c, 'nombre': nombre, 'base': base,
-                     'total': total, 'recargo': recargo, 'estado': estado.lower().replace(' ', ''),
-                     'anulada': anulada == 1, 'cuadre': cuadre, 'cuota': cuota}
-                if lib == 'recibidas':
-                    r['isp'], r['deducible'], r['registro'] = isp, ded, reg and dia(reg)
-                filas.append(r)
-            out[lib] = filas
-    finally:
-        db.close()
-    return out['emitidas'], out['recibidas']
+    return _Lectura(_consulta(dir_cons), where, args)
 
 
 def entre_sociedades(dir_cons, grupo):

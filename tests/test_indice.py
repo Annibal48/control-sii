@@ -64,16 +64,39 @@ def _consolidado(carpeta, extra_emi=()):
     return carpeta
 
 
+def _como_csv(t):
+    """Una fila de filas_estadisticas con el estado y la marca de anulada como los da estadisticas.facturas."""
+    return t[:15] + (t[15].lower().replace(' ', ''), t[16] == 1, t[17])
+
+
 def test_el_indice_da_lo_mismo_que_leer_el_csv(tmp_path):
     d = _consolidado(str(tmp_path))
     desde, hasta = date(2017, 1, 1), date(2030, 12, 31)
-    e, r = I.para_estadisticas(d, desde, hasta)
-    assert e == [x for x in S.facturas(d, 'emitidas') if desde <= x['periodo'] <= hasta]
-    assert r == [x for x in S.facturas(d, 'recibidas') if desde <= x['periodo'] <= hasta]
+    with I.filas_estadisticas(d, desde, hasta) as (e, r):
+        e, r = [_como_csv(t) for t in e], [_como_csv(t) for t in r]
+    assert e == [S.tupla('emitidas', x) for x in S.facturas(d, 'emitidas') if desde <= x['periodo'] <= hasta]
+    assert r == [S.tupla('recibidas', x) for x in S.facturas(d, 'recibidas') if desde <= x['periodo'] <= hasta]
     assert len(e) == 6 and len(r) == 3  # el periodo raro y la fila incompleta, fuera
-    assert r[0]['deducible'] == 19.0 and r[1]['isp'] == 63.0 and e[0]['nif'] == B  # sin el «ES»
-    e2, r2 = I.para_estadisticas(d, date(2026, 2, 1), date(2026, 3, 31), nif=A)
-    assert [x['num'] for x in e2] == ['F-3'] and r2 == []
+    campo = S.CAMPOS.index
+    assert r[0][campo('deducible')] == 19.0 and r[1][campo('isp')] == 63.0 and e[0][campo('nif')] == B  # sin el «ES»
+    with I.filas_estadisticas(d, date(2026, 2, 1), date(2026, 3, 31), nif=A) as (e2, r2):
+        assert [t[campo('num')] for t in e2] == ['F-3'] and list(r2) == []
+
+
+@pytest.mark.parametrize('desde, hasta, nif', [(date(2017, 1, 1), date(2030, 12, 1), None),
+                                               (date(2026, 1, 1), date(2026, 3, 1), None),
+                                               (date(2026, 1, 1), date(2026, 12, 1), A),
+                                               (date(2026, 2, 1), date(2026, 2, 1), B)])
+def test_estadisticas_del_indice_igual_que_del_csv(tmp_path, desde, hasta, nif):
+    """Lo que enseña la ventana (del índice, en una pasada) es lo mismo que calcular con las facturas del CSV."""
+    d = _consolidado(str(tmp_path))
+    sociedades = {A: 'Primera del grupo', B: 'Segunda del grupo'}
+    festivos = [date(2026, 1, 1), date(2026, 1, 6), date(2026, 4, 3)]
+    ref = S.calcular(S.facturas(d, 'emitidas'), S.facturas(d, 'recibidas'), desde, hasta, nif=nif,
+                     sociedades=sociedades, festivos=festivos)
+    with I.filas_estadisticas(d, desde, hasta, nif) as (e, r):
+        assert S.calcular_filas(e, r, desde, hasta, nif=nif, sociedades=sociedades, festivos=festivos) == ref
+    assert ref['facturas']['emitidas'] + ref['facturas']['recibidas'] > 0
 
 
 def test_datos_descargados_desde_el_indice(tmp_path):

@@ -7,6 +7,7 @@ license = { text = "MIT" }
 authors = [{ name = "Álvaro Villasclaras" }]
 requires-python = ">=3.10"
 dependencies = [
+  "lxml>=5",
   "openpyxl>=3.1",
   "python-dateutil>=2.8",
   "pywebview>=5",

@@ -677,12 +677,13 @@ class Api:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
         try:
             _, nif, _, d, h, _ = _filtro(dict(filtro or {}, libro='ambos', por='periodo'))
-            emitidas, recibidas = indice.para_estadisticas(X.carpeta_consolidado(cfg), d, h, nif or None)
+            lectura = indice.filas_estadisticas(X.carpeta_consolidado(cfg), d, h, nif or None)
         except (ValueError, X.SinDatos, indice.SinIndice) as e:
             return {'ok': False, 'mensaje': str(e)}
-        res = S.calcular(emitidas, recibidas, d, h, nif=nif or None,
-                         sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
-                         festivos=cruce.festivos_nacionales(range(d.year, h.year + 2)))
+        with lectura as (emitidas, recibidas):  # se van leyendo del índice mientras se calcula
+            res = S.calcular_filas(emitidas, recibidas, d, h, nif=nif or None,
+                                   sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
+                                   festivos=cruce.festivos_nacionales(range(d.year, h.year + 2)))
         return dict(res, ok=True, desde='%d/%02d' % (d.year, d.month), hasta='%d/%02d' % (h.year, h.month))
 
     def exportar(self, filtro, desglose=False):

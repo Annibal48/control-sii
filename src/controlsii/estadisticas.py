@@ -7,6 +7,7 @@ import os
 from bisect import bisect_right
 from collections import Counter, OrderedDict, defaultdict
 from datetime import date, timedelta
+from heapq import heappush, heapreplace
 
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
@@ -29,7 +30,7 @@ def _num(v):
 
 def facturas(dir_cons, libro):
     """Las facturas de un libro del consolidado con lo que necesitan las estadísticas, leídas del CSV entero. La
-    ventana las saca del índice local (indice.para_estadisticas, con los mismos campos) solo del periodo que se pide;
+    ventana las saca del índice local (indice.filas_estadisticas, con los mismos campos) solo del periodo que se pide;
     esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
     ruta = os.path.join(dir_cons, X.FICHEROS[libro][0])
     cab, ix, filas = X._leer(ruta)
@@ -68,99 +69,300 @@ def meses(desde, hasta):
 
 
 def _txt(m):
-    return '%d/%02d' % (m.year, m.month)
+    """'aaaa/mm' de un mes en texto (aaaa-mm-dd)."""
+    return '%s/%s' % (m[:4], m[5:7])
 
 
-def _dia(d):
-    return d.strftime('%d/%m/%Y') if d else ''
+def _dia(s):
+    """'dd/mm/aaaa' de una fecha en texto (aaaa-mm-dd); '' si no hay."""
+    return '%s/%s/%s' % (s[8:10], s[5:7], s[:4]) if s else ''
+
+
+def _iso(d):
+    return d.isoformat() if d else None
+
+
+def _laborables(d):
+    """Días de lunes a viernes desde el 1 de enero del año 1 (que fue lunes) hasta d, incluido."""
+    o = d.toordinal()
+    return 5 * (o // 7) + min(o % 7, 5)
 
 
 def habiles(a, b, festivos):
     """Días hábiles después de a hasta b (incluido), sin sábados, domingos ni festivos (como sii_comun.dias_habiles).
-    festivos: lista ordenada de los festivos que caen entre semana."""
+    festivos: lista ordenada de los festivos que caen entre semana. Se calcula sin recorrer los días: contarlos uno a
+    uno, factura a factura, era lo que más tardaba de las estadísticas con muchas facturas."""
     if b <= a:
         return 0
-    semanas, resto = divmod((b - a).days, 7)
-    n, d = semanas * 5, a + timedelta(days=semanas * 7)
-    for _ in range(resto):
-        d += timedelta(days=1)
-        n += d.weekday() < 5
-    return n - (bisect_right(festivos, b) - bisect_right(festivos, a))
+    return _laborables(b) - _laborables(a) - (bisect_right(festivos, b) - bisect_right(festivos, a))
 
 
-def _plazo(d):
-    return PLAZO_2017 if d.year == 2017 else PLAZO
+class _Plazos:
+    """Mide el plazo de cada factura con lo que hace falta de cada fecha calculado una sola vez (las fechas, en texto
+    aaaa-mm-dd, que es como llegan del índice). festivos: lista ordenada de los que caen entre semana."""
+
+    def __init__(self, festivos):
+        self.festivos = festivos
+        self.fechas = {}   # 'aaaa-mm-dd' -> (días hábiles acumulados hasta ese día, plazo de lo que empieza ese día)
+        self.limites = {}  # periodo 'aaaa-mm-01' -> el día 15 del mes siguiente, 'aaaa-mm-15'
+
+    def _fecha(self, s):
+        v = self.fechas.get(s)
+        if v is None:
+            d = date.fromisoformat(s)
+            v = self.fechas[s] = (_laborables(d) - bisect_right(self.festivos, d),
+                                  PLAZO_2017 if d.year == 2017 else PLAZO)
+        return v
+
+    def _limite(self, periodo):
+        v = self.limites.get(periodo)
+        if v is None:
+            p = date.fromisoformat(periodo)
+            v = self.limites[periodo] = date(p.year + (p.month == 12), p.month % 12 + 1, 15).isoformat()
+        return v
+
+    def retraso(self, libro, periodo, inicio, presentacion):
+        """Ver retraso(). inicio: la fecha de expedición (emitidas) o la del registro contable (recibidas)."""
+        if not presentacion:
+            return None
+        if libro == 'emitidas':
+            if not inicio:
+                return None
+            a, plazo = self._fecha(inicio)
+            n = self._fecha(presentacion)[0] - a if presentacion > inicio else 0
+            return n > plazo, n, 'desde la expedición'
+        n = None
+        if inicio:
+            a, plazo = self._fecha(inicio)
+            n = self._fecha(presentacion)[0] - a if presentacion > inicio else 0
+            if n > plazo:
+                return True, n, 'desde el registro contable'
+        if presentacion > self._limite(periodo):
+            return True, n, 'después del día 15 del mes siguiente'
+        return False, n, 'desde el registro contable'
 
 
 def retraso(libro, r, festivos):
     """(fuera de plazo, días hábiles hasta su registro en el SII, motivo) o None si falta la fecha de presentación.
     Emitidas: 4 días hábiles desde la expedición. Recibidas: 4 desde el registro contable y, en todo caso, antes del
-    día 16 del mes siguiente a su periodo."""
-    b = r['presentacion']
-    if b is None:
-        return None
+    día 16 del mes siguiente a su periodo. r: una factura como las de facturas()."""
     if libro == 'emitidas':
-        if r['expedicion'] is None:
-            return None
-        n = habiles(r['expedicion'], b, festivos)
-        return n > _plazo(r['expedicion']), n, 'desde la expedición'
-    a, p = r.get('registro'), r['periodo']
-    limite = date(p.year + (p.month == 12), p.month % 12 + 1, 15)
-    n = habiles(a, b, festivos) if a else None
-    if n is not None and n > _plazo(a):
-        return True, n, 'desde el registro contable'
-    if b > limite:
-        return True, n, 'después del día 15 del mes siguiente'
-    return False, n, 'desde el registro contable'
+        return _Plazos(festivos).retraso(libro, None, _iso(r['expedicion']), _iso(r['presentacion']))
+    return _Plazos(festivos).retraso(libro, _iso(r['periodo']), _iso(r.get('registro')), _iso(r['presentacion']))
+
+
+# Cada factura, para calcular_filas: una tupla con estos campos, en este orden, y las fechas en texto aaaa-mm-dd (o None)
+CAMPOS = ('nif_soc', 'sociedad', 'periodo', 'expedicion', 'presentacion', 'registro', 'num', 'nif', 'nombre', 'base',
+          'cuota', 'total', 'recargo', 'isp', 'deducible', 'estado', 'anulada', 'cuadre')
+
+
+def tupla(libro, r):
+    """Una factura de facturas() como la espera calcular_filas. En las emitidas, el registro contable, la ISP y lo
+    deducible van vacíos (no cuentan), igual que los da indice.filas_estadisticas."""
+    if libro == 'emitidas':
+        return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']), None,
+                r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'], 0.0, 0.0,
+                r['estado'], r['anulada'], r['cuadre'])
+    return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']),
+            _iso(r['registro']), r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'],
+            r['isp'], r['deducible'], r['estado'], r['anulada'], r['cuadre'])
 
 
 def calcular(emitidas, recibidas, desde, hasta, nif=None, sociedades=None, festivos=(), top=10):
     """Las cuatro estadísticas de las facturas cuyo periodo del SII va de desde a hasta (de una sociedad o de todas).
-    sociedades: {NIF: nombre} de las configuradas (para nombrarlas y marcar las del grupo)."""
-    sociedades = sociedades or {}
-    dentro = lambda r: (not nif or r['nif_soc'] == nif) and desde <= r['periodo'] <= hasta  # noqa: E731
-    E = [r for r in emitidas if dentro(r)]
-    R = [r for r in recibidas if dentro(r)]
-    Ev = [r for r in E if not r['anulada']]
-    Rv = [r for r in R if not r['anulada']]
-    fest = sorted({f for f in festivos if f.weekday() < 5})
-    return {'iva': _iva(Ev, Rv, desde, hasta, sociedades, por_sociedad=not nif),
-            'plazos': _plazos(Ev, Rv, fest, sociedades, top),
-            'contrapartes': {'clientes': _ranking(Ev, sociedades, top), 'proveedores': _ranking(Rv, sociedades, top)},
-            'estado': {'emitidas': _estados(E), 'recibidas': _estados(R),
-                       'cuadre': {'emitidas': _cuadre(Ev), 'recibidas': _cuadre(Rv)}},
-            'facturas': {'emitidas': len(E), 'recibidas': len(R)}}
+    emitidas, recibidas: facturas como las de facturas(). sociedades: {NIF: nombre} de las configuradas (para
+    nombrarlas y marcar las del grupo)."""
+    return calcular_filas((tupla('emitidas', r) for r in emitidas), (tupla('recibidas', r) for r in recibidas),
+                          desde, hasta, nif, sociedades, festivos, top)
 
 
-# ------------------------------------------------------------------ IVA según el SII
-def _iva(E, R, desde, hasta, sociedades, por_sociedad):
-    """Por mes: repercutido, recargo, autoliquidado (inversión del sujeto pasivo e intracomunitarias), devengado,
-    deducible y resultado (devengado − deducible), como en el 303 o el 322, pero según lo registrado en el SII."""
-    vacio = lambda: {'repercutido': 0.0, 'recargo': 0.0, 'autoliquidado': 0.0, 'deducible': 0.0}  # noqa: E731
-    por_mes = OrderedDict((m, vacio()) for m in meses(desde, hasta))
-    por_soc = defaultdict(vacio)
-    for r in E:
-        for d in (por_mes.get(r['periodo']), por_soc[r['nif_soc']]):
-            if d is not None:
-                d['repercutido'] += r['cuota']
-                d['recargo'] += r['recargo']
-    for r in R:
-        for d in (por_mes.get(r['periodo']), por_soc[r['nif_soc']]):
-            if d is not None:
-                d['autoliquidado'] += r['isp']
-                d['deducible'] += r['deducible']
+def calcular_filas(emitidas, recibidas, desde, hasta, nif=None, sociedades=None, festivos=(), top=10):
+    """Lo mismo que calcular, con cada factura como una tupla de CAMPOS (ver tupla), recorriéndolas una sola vez y sin
+    guardarlas: así se pueden ir leyendo del índice (indice.filas_estadisticas) aunque sean millones. Primero se
+    recorren todas las emitidas y luego las recibidas."""
+    c = _Calculo(desde, hasta, nif, sociedades or {}, festivos, top)
+    c.libro('emitidas', emitidas)
+    c.libro('recibidas', recibidas)
+    return c.resultado()
 
-    def cifras(d):
-        dev = d['repercutido'] + d['recargo'] + d['autoliquidado']
-        return {k: round(v, 2) for k, v in dict(d, devengado=dev, resultado=dev - d['deducible']).items()}
 
-    filas = [dict(periodo=_txt(m), **cifras(d)) for m, d in por_mes.items()]
-    total = cifras({k: sum(d[k] for d in por_mes.values()) for k in vacio()})
-    nombres = {r['nif_soc']: r['sociedad'] for r in E + R}
-    socs = [dict(nif=n, nombre=sociedades.get(n) or nombres.get(n, n), **cifras(d)) for n, d in por_soc.items()]
-    socs.sort(key=lambda s: s['nombre'])
-    return {'meses': filas, 'total': total, 'sociedades': socs if por_sociedad else [],
-            'grafico': _grafico(filas)}
+def _vacio():
+    return {'repercutido': 0.0, 'recargo': 0.0, 'autoliquidado': 0.0, 'deducible': 0.0}
+
+
+def _cifras(d):
+    dev = d['repercutido'] + d['recargo'] + d['autoliquidado']
+    return {k: round(v, 2) for k, v in dict(d, devengado=dev, resultado=dev - d['deducible']).items()}
+
+
+class _Calculo:
+    """Las cuentas de calcular_filas, factura a factura. Suma en el mismo orden que si estuvieran todas en una lista
+    (emitidas y luego recibidas, cada libro en el orden del consolidado) y desempata igual, así que el resultado es
+    exactamente el mismo que el de recorrer esas listas una vez por estadística."""
+
+    def __init__(self, desde, hasta, nif, sociedades, festivos, top):
+        self.d0, self.h0, self.nif, self.sociedades, self.top = desde.isoformat(), hasta.isoformat(), nif, sociedades, top
+        self.plazos = _Plazos(sorted({f for f in festivos if f.weekday() < 5}))
+        # IVA según el SII: por mes y por sociedad (en el orden en que aparece cada una)
+        self.iva_mes = OrderedDict((m.isoformat(), _vacio()) for m in meses(desde, hasta))
+        self.iva_soc = defaultdict(_vacio)
+        self.nombres = {}  # NIF de la sociedad -> su nombre en la última factura no anulada
+        # plazos de envío
+        self.plazo_mes = defaultdict(lambda: {'emitidas': [0, 0], 'recibidas': [0, 0]})
+        self.plazo_soc = defaultdict(lambda: [0, 0])     # facturas con fecha y fuera de plazo, de los dos libros
+        self.trimestres = defaultdict(lambda: [0, 0.0])  # (NIF, año, trimestre) -> fuera de plazo: facturas e importe
+        self.peores, self.tarde = [], 0  # las «top» que más tarde llegaron (montículo) y cuántas van fuera de plazo
+        self.libros, self.ranking, self.estados, self.cuadre, self.facturas = {}, {}, {}, {}, {}
+
+    def libro(self, libro, filas):
+        emitidas = libro == 'emitidas'
+        d0, h0, nif, top = self.d0, self.h0, self.nif, self.top
+        iva_mes, iva_soc, nombres = self.iva_mes, self.iva_soc, self.nombres
+        plazo_mes, plazo_soc, trimestres, peores = self.plazo_mes, self.plazo_soc, self.trimestres, self.peores
+        retraso_de = self.plazos.retraso
+        cuenta = OrderedDict((k, [0, 0.0]) for k in ESTADOS)  # por estado en la AEAT: facturas e importe
+        claves = {}  # el estado tal como viene -> su clave en ESTADOS, u 'otras'
+        cuadre, bases, grupos = Counter(), [], {}
+        n = validas = sin = fuera = 0
+        importe = 0.0
+        for (nif_soc, soc, per, fexp, pres, reg, num, nif_c, nombre, base, cuota, total, recargo, isp, ded, estado,
+             anulada, estado_cuadre) in filas:
+            if per < d0 or per > h0 or (nif and nif_soc != nif):
+                continue
+            n += 1
+            k = claves.get(estado)
+            if k is None:
+                e = estado.lower().replace(' ', '')
+                k = claves[estado] = e if e in ESTADOS else 'otras'
+            c = cuenta.get(k)
+            if c is None:
+                c = cuenta[k] = [0, 0.0]
+            c[0] += 1
+            c[1] += total
+            if anulada:  # las anuladas no suman importes ni cuentan en los plazos
+                continue
+            validas += 1
+            dm, ds = iva_mes.get(per), iva_soc[nif_soc]
+            if emitidas:
+                if dm is not None:
+                    dm['repercutido'] += cuota
+                    dm['recargo'] += recargo
+                ds['repercutido'] += cuota
+                ds['recargo'] += recargo
+            else:
+                if dm is not None:
+                    dm['autoliquidado'] += isp
+                    dm['deducible'] += ded
+                ds['autoliquidado'] += isp
+                ds['deducible'] += ded
+            nombres[nif_soc] = soc
+            x = retraso_de(libro, per, fexp if emitidas else reg, pres)
+            if x is None:
+                sin += 1
+            else:
+                mes, s = plazo_mes[per][libro], plazo_soc[nif_soc]
+                mes[0] += 1
+                s[0] += 1
+                if x[0]:
+                    fuera += 1
+                    mes[1] += 1
+                    s[1] += 1
+                    importe += total
+                    t = trimestres[(nif_soc, int(per[:4]), (int(per[5:7]) - 1) // 3 + 1)]
+                    t[0] += 1
+                    t[1] += abs(total)
+                    self.tarde += 1
+                    if top > 0:
+                        # las que más días tardaron y, a igualdad, las de más importe; luego, las primeras
+                        clave = (x[1] or 0, abs(total), -self.tarde)
+                        if len(peores) < top or clave > peores[0][0]:
+                            dato = (clave, (libro, nif_soc, soc, num, nombre, fexp if emitidas else reg, pres, x[1],
+                                            x[2], total))
+                            if len(peores) < top:
+                                heappush(peores, dato)
+                            else:
+                                heapreplace(peores, dato)
+            bases.append(base)
+            g = grupos.get(nif_c or nombre)
+            if g is None:
+                g = grupos[nif_c or nombre] = [0.0, 0, Counter()]
+            g[0] += base
+            g[1] += 1
+            g[2][nombre] += 1
+            cuadre[estado_cuadre or 'Sin dato'] += 1
+        con_fecha = validas - sin
+        self.facturas[libro] = n
+        self.estados[libro] = [{'estado': ESTADOS.get(k, 'Otros estados'), 'clave': k, 'facturas': c[0],
+                                'importe': round(c[1], 2)} for k, c in cuenta.items() if c[0] or k in ESTADOS]
+        self.libros[libro] = {'facturas': validas, 'sin_fecha': sin, 'fuera': fuera, 'en_plazo': con_fecha - fuera,
+                              'pct_en_plazo': round((con_fecha - fuera) * 100.0 / con_fecha, 1) if con_fecha else None,
+                              'importe_fuera': round(importe, 2)}
+        self.ranking[libro] = self._ranking(sum(bases), grupos)
+        orden = CUADRES + sorted(k for k in cuadre if k not in CUADRES)
+        self.cuadre[libro] = [{'cuadre': k, 'facturas': cuadre[k],
+                               'pct': round(cuadre[k] * 100.0 / validas, 1) if validas else None}
+                              for k in orden if cuadre[k] or k in CUADRES[:3]]
+
+    def resultado(self):
+        return {'iva': self._iva(), 'plazos': self._plazos(),
+                'contrapartes': {'clientes': self.ranking['emitidas'], 'proveedores': self.ranking['recibidas']},
+                'estado': {'emitidas': self.estados['emitidas'], 'recibidas': self.estados['recibidas'],
+                           'cuadre': {'emitidas': self.cuadre['emitidas'], 'recibidas': self.cuadre['recibidas']}},
+                'facturas': {'emitidas': self.facturas['emitidas'], 'recibidas': self.facturas['recibidas']}}
+
+    # ------------------------------------------------------------------ IVA según el SII
+    def _iva(self):
+        """Por mes: repercutido, recargo, autoliquidado (inversión del sujeto pasivo e intracomunitarias), devengado,
+        deducible y resultado (devengado − deducible), como en el 303 o el 322, pero según lo registrado en el SII."""
+        filas = [dict(periodo=_txt(m), **_cifras(d)) for m, d in self.iva_mes.items()]
+        total = _cifras({k: sum(d[k] for d in self.iva_mes.values()) for k in _vacio()})
+        socs = [dict(nif=n, nombre=self.sociedades.get(n) or self.nombres.get(n, n), **_cifras(d))
+                for n, d in self.iva_soc.items()]
+        socs.sort(key=lambda s: s['nombre'])
+        return {'meses': filas, 'total': total, 'sociedades': [] if self.nif else socs, 'grafico': _grafico(filas)}
+
+    # ------------------------------------------------------------------ plazos de envío
+    def _plazos(self):
+        sociedades, nombres = self.sociedades, self.nombres
+        # posible sanción, por sociedad y trimestre (del periodo de las facturas)
+        sancion = []
+        for (nif, y, t), (n, imp) in self.trimestres.items():
+            sancion.append({'nif': nif, 'sociedad': sociedades.get(nif) or nombres.get(nif, nif),
+                            'trimestre': '%d %dT' % (y, t), 'facturas': n, 'importe': round(imp, 2),
+                            'sancion': round(min(max(imp * SANCION_PCT, SANCION_MIN), SANCION_MAX), 2)})
+        sancion.sort(key=lambda s: (-s['sancion'], s['trimestre'], s['sociedad']))
+        por_sociedad = {}
+        for x in sorted(sancion, key=lambda x: x['trimestre']):
+            g = por_sociedad.setdefault(x['nif'], {'nif': x['nif'], 'sociedad': x['sociedad'], 'trimestres': [],
+                                                   'facturas': 0, 'importe': 0.0, 'sancion': 0.0})
+            g['trimestres'].append(x['trimestre'])
+            g['facturas'] += x['facturas']
+            g['importe'] = round(g['importe'] + x['importe'], 2)
+            g['sancion'] = round(g['sancion'] + x['sancion'], 2)
+        peores = [{'libro': 'Emitida' if libro == 'emitidas' else 'Recibida', 'sociedad': sociedades.get(nif) or soc,
+                   'num': num, 'nombre': nombre, 'fecha': _dia(fecha), 'presentacion': _dia(pres), 'dias': dias,
+                   'motivo': motivo, 'total': total}
+                  for _, (libro, nif, soc, num, nombre, fecha, pres, dias, motivo, total) in sorted(self.peores,
+                                                                                                  reverse=True)]
+        socs = [{'nif': n, 'nombre': sociedades.get(n) or nombres.get(n, n), 'facturas': t, 'fuera': f,
+                 'pct_en_plazo': round((t - f) * 100.0 / t, 1) if t else None} for n, (t, f) in self.plazo_soc.items()]
+        socs.sort(key=lambda x: (x['pct_en_plazo'] if x['pct_en_plazo'] is not None else 101, x['nombre']))
+        return {'emitidas': self.libros['emitidas'], 'recibidas': self.libros['recibidas'], 'sociedades': socs,
+                'meses': [dict(periodo=_txt(m), **v) for m, v in sorted(self.plazo_mes.items())],
+                'sancion': {'total': round(sum(s['sancion'] for s in sancion), 2), 'trimestres': sancion,
+                            'sociedades': sorted(por_sociedad.values(), key=lambda g: (-g['sancion'], g['sociedad']))},
+                'peores': peores, 'plazo': PLAZO}
+
+    # ------------------------------------------------------------------ clientes y proveedores
+    def _ranking(self, total, grupos):
+        """Los que más facturan (o te facturan) por base imponible, con su peso en el total del libro."""
+        filas = []
+        for clave, (base, n, nombres) in sorted(grupos.items(), key=lambda kv: -kv[1][0])[:self.top]:
+            nombre = nombres.most_common(1)[0][0]
+            filas.append({'nif': clave if clave != nombre else '', 'nombre': nombre or clave, 'facturas': n,
+                          'base': round(base, 2), 'pct': round(base * 100.0 / total, 1) if total > 0 else None,
+                          'grupo': clave in self.sociedades})
+        return {'total': round(total, 2), 'contrapartes': len(grupos), 'filas': filas}
 
 
 def _grafico(filas):
@@ -181,104 +383,3 @@ def _grafico(filas):
 
 def _suma(fs):
     return {k: round(sum(f[k] for f in fs), 2) for k in ('devengado', 'deducible', 'resultado')}
-
-
-# ------------------------------------------------------------------ plazos de envío
-def _plazos(E, R, festivos, sociedades, top):
-    libros, por_mes, tarde = {}, defaultdict(lambda: {'emitidas': [0, 0], 'recibidas': [0, 0]}), []
-    por_soc = defaultdict(lambda: [0, 0])  # facturas con fecha y fuera de plazo, de los dos libros
-    for libro, rs in (('emitidas', E), ('recibidas', R)):
-        fuera = sin = 0
-        importe = 0.0
-        for r in rs:
-            x = retraso(libro, r, festivos)
-            if x is None:
-                sin += 1
-                continue
-            mes, soc = por_mes[r['periodo']][libro], por_soc[r['nif_soc']]
-            mes[0] += 1
-            soc[0] += 1
-            if x[0]:
-                fuera += 1
-                mes[1] += 1
-                soc[1] += 1
-                importe += r['total']
-                tarde.append((libro, r, x))
-        con_fecha = len(rs) - sin
-        libros[libro] = {'facturas': len(rs), 'sin_fecha': sin, 'fuera': fuera, 'en_plazo': con_fecha - fuera,
-                         'pct_en_plazo': round((con_fecha - fuera) * 100.0 / con_fecha, 1) if con_fecha else None,
-                         'importe_fuera': round(importe, 2)}
-    # posible sanción, por sociedad y trimestre (del periodo de las facturas)
-    trimestres = defaultdict(lambda: [0, 0.0])
-    for libro, r, x in tarde:
-        t = trimestres[(r['nif_soc'], r['periodo'].year, (r['periodo'].month - 1) // 3 + 1)]
-        t[0] += 1
-        t[1] += abs(r['total'])
-    nombres = {r['nif_soc']: r['sociedad'] for r in E + R}
-    sancion = []
-    for (nif, y, t), (n, imp) in trimestres.items():
-        sancion.append({'nif': nif, 'sociedad': sociedades.get(nif) or nombres.get(nif, nif), 'trimestre': '%d %dT' % (y, t),
-                        'facturas': n, 'importe': round(imp, 2),
-                        'sancion': round(min(max(imp * SANCION_PCT, SANCION_MIN), SANCION_MAX), 2)})
-    sancion.sort(key=lambda s: (-s['sancion'], s['trimestre'], s['sociedad']))
-    por_sociedad = {}
-    for x in sorted(sancion, key=lambda x: x['trimestre']):
-        g = por_sociedad.setdefault(x['nif'], {'nif': x['nif'], 'sociedad': x['sociedad'], 'trimestres': [], 'facturas': 0,
-                                               'importe': 0.0, 'sancion': 0.0})
-        g['trimestres'].append(x['trimestre'])
-        g['facturas'] += x['facturas']
-        g['importe'] = round(g['importe'] + x['importe'], 2)
-        g['sancion'] = round(g['sancion'] + x['sancion'], 2)
-    tarde.sort(key=lambda t: (-(t[2][1] or 0), -abs(t[1]['total'])))
-    peores = [{'libro': 'Emitida' if libro == 'emitidas' else 'Recibida', 'sociedad': sociedades.get(r['nif_soc']) or r['sociedad'],
-               'num': r['num'], 'nombre': r['nombre'], 'fecha': _dia(r['expedicion'] if libro == 'emitidas' else r.get('registro')),
-               'presentacion': _dia(r['presentacion']), 'dias': x[1], 'motivo': x[2], 'total': r['total']}
-              for libro, r, x in tarde[:top]]
-    socs = [{'nif': n, 'nombre': sociedades.get(n) or nombres.get(n, n), 'facturas': t, 'fuera': f,
-             'pct_en_plazo': round((t - f) * 100.0 / t, 1) if t else None} for n, (t, f) in por_soc.items()]
-    socs.sort(key=lambda x: (x['pct_en_plazo'] if x['pct_en_plazo'] is not None else 101, x['nombre']))
-    return {'emitidas': libros['emitidas'], 'recibidas': libros['recibidas'], 'sociedades': socs,
-            'meses': [dict(periodo=_txt(m), **v) for m, v in sorted(por_mes.items())],
-            'sancion': {'total': round(sum(s['sancion'] for s in sancion), 2), 'trimestres': sancion,
-                        'sociedades': sorted(por_sociedad.values(), key=lambda g: (-g['sancion'], g['sociedad']))},
-            'peores': peores, 'plazo': PLAZO}
-
-
-# ------------------------------------------------------------------ clientes y proveedores
-def _ranking(rs, sociedades, top):
-    """Los que más facturan (o te facturan) por base imponible, con su peso en el total del libro."""
-    total = sum(r['base'] for r in rs)
-    grupos = defaultdict(lambda: {'base': 0.0, 'facturas': 0, 'nombres': Counter()})
-    for r in rs:
-        g = grupos[r['nif'] or r['nombre']]
-        g['base'] += r['base']
-        g['facturas'] += 1
-        g['nombres'][r['nombre']] += 1
-    filas = []
-    for clave, g in sorted(grupos.items(), key=lambda kv: -kv[1]['base'])[:top]:
-        filas.append({'nif': clave if clave != g['nombres'].most_common(1)[0][0] else '',
-                      'nombre': g['nombres'].most_common(1)[0][0] or clave, 'facturas': g['facturas'],
-                      'base': round(g['base'], 2), 'pct': round(g['base'] * 100.0 / total, 1) if total > 0 else None,
-                      'grupo': clave in sociedades})
-    return {'total': round(total, 2), 'contrapartes': len(grupos), 'filas': filas}
-
-
-# ------------------------------------------------------------------ estado y cuadre
-def _estados(rs):
-    """Facturas e importe por estado en la AEAT: correctas, aceptadas con errores, anuladas (y otras, si las hay)."""
-    cuenta = OrderedDict((k, [0, 0.0]) for k in ESTADOS)
-    for r in rs:
-        k = r['estado'] if r['estado'] in ESTADOS else 'otras'
-        c = cuenta.setdefault(k, [0, 0.0])
-        c[0] += 1
-        c[1] += r['total']
-    return [{'estado': ESTADOS.get(k, 'Otros estados'), 'clave': k, 'facturas': n, 'importe': round(imp, 2)}
-            for k, (n, imp) in cuenta.items() if n or k in ESTADOS]
-
-
-def _cuadre(rs):
-    """Cuántas facturas ha contrastado ya la otra parte (clientes o proveedores que también llevan el SII)."""
-    c = Counter(r['cuadre'] or 'Sin dato' for r in rs)
-    orden = CUADRES + sorted(k for k in c if k not in CUADRES)
-    return [{'cuadre': k, 'facturas': c[k], 'pct': round(c[k] * 100.0 / len(rs), 1) if rs else None}
-            for k in orden if c[k] or k in CUADRES[:3]]

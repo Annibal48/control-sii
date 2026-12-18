@@ -2,7 +2,6 @@
 import json
 import os
 from collections import Counter, OrderedDict, defaultdict
-from copy import copy
 from datetime import date
 
 from openpyxl import Workbook
@@ -50,11 +49,21 @@ def _estilo(ws, font=None, fill=None, border=None, alignment=None, number_format
     return c._style
 
 
+class _Celda(Cell):
+    """Una celda con estilo para ws.append. Al añadir la fila en un libro write_only, openpyxl intenta primero tomarla
+    como valor y, al no poder, compone un mensaje de error con su repr (que calcula la coordenada) y lo descarta: con
+    un millón de facturas, eso eran millones de repr. Este es barato; lo demás, igual que una celda normal."""
+    __slots__ = ()
+
+    def __repr__(self):
+        return '<Celda>'
+
+
 def _celda(ws, valor, estilo=None, texto=True):
     """Celda para ws.append, con un estilo de _estilo. Vale en un libro normal y en uno que se escribe en flujo
     (write_only). Con texto=True, lo que empieza por «=» se guarda como texto: un dato de la AEAT, de un proveedor o del
-    libro contable nunca se convierte en fórmula."""
-    c = Cell(ws, row=1, column=1, value=valor, style_array=copy(estilo) if estilo is not None else None)
+    libro contable nunca se convierte en fórmula. El estilo no se copia aquí: openpyxl ya hace su propia copia."""
+    c = _Celda(ws, row=1, column=1, value=valor, style_array=estilo)
     if texto and isinstance(valor, str) and valor.startswith('='):
         c.data_type = 's'
     return c

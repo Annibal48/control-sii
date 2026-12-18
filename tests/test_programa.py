@@ -169,7 +169,8 @@ def test_sin_acentos_rotos(tmp_path):
     n = cif('B', '1111111')
     ruta = tmp_path / 'i.xlsx'
     INF.escribir(str(ruta), [], [], [], [{'nif': n, 'nombre': 'COMPAÑÍA, S.L.'}], [], {}, date(2026, 12, 16))
-    with zipfile.ZipFile(ruta) as z:
-        xml_total = ''.join(z.read(x).decode('utf-8') for x in z.namelist() if x.endswith('.xml'))
+    import html
+    with zipfile.ZipFile(ruta) as z:  # con lxml, openpyxl escribe los acentos como referencias (C&#243;mo): es lo mismo
+        xml_total = html.unescape(''.join(z.read(x).decode('utf-8') for x in z.namelist() if x.endswith('.xml')))
     assert 'Cómo leer este informe' in xml_total and 'Léeme' in xml_total
     assert not any(x in xml_total for x in roto)

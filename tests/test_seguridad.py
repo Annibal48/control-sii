@@ -33,16 +33,17 @@ def _xml_hojas(ruta):
 
 # ------------------------------------------------------------------ texto que empieza por «=» en los Excel
 def test_texto_de_la_aeat_no_es_formula_en_el_libro(tmp_path):
-    wb = Workbook()
-    sii_excel._hoja_datos(wb, 'Datos', ['Nombre o Razón Social', 'Nº Serie + Nº Factura', 'Base Imponible'],
-                          [['PROVEEDOR UNO, S.L.', FORMULA, '100,00']], 'FFFFFF',
-                          extra=[('Doble', lambda n, H: '=C%d*2' % n, None)])
+    wb = Workbook(write_only=True)
+    plan, _ = sii_excel._plan_datos('Datos', ['Nombre o Razón Social', 'Nº Serie + Nº Factura', 'Base Imponible'],
+                                    [['PROVEEDOR UNO, S.L.', FORMULA, '100,00'], [FORMULA, 'F-2', '5,00']],
+                                    'FFFFFF', extra=[('Doble', lambda n, H: '=C%d*2' % n, None)])
+    sii_excel._escribir_datos(wb.create_sheet('Datos'), plan)
     ruta = tmp_path / 'libro.xlsx'
     wb.save(ruta)
     xml = _xml_hojas(ruta)
-    assert 'HYPERLINK' not in xml.split('<f>')[-1] if '<f>' in xml else True
-    assert '<f>C2*2</f>' in xml           # la columna calculada sigue siendo fórmula
-    assert xml.count('<f>') == 1          # y el nº de factura no
+    assert 'HYPERLINK' not in ''.join(re.findall(r'<f>(.*?)</f>', xml))
+    assert '<f>C2*2</f>' in xml and '<f>C3*2</f>' in xml  # la columna calculada sigue siendo fórmula
+    assert xml.count('<f>') == 2                          # y el nº de factura y el nombre no
 
 
 def test_texto_del_libro_no_es_formula_en_el_informe(tmp_path):
@@ -54,27 +55,6 @@ def test_texto_del_libro_no_es_formula_en_el_informe(tmp_path):
     xml = _xml_hojas(ruta)
     assert 'HYPERLINK' not in ''.join(re.findall(r'<f>(.*?)</f>', xml))
     assert 'SUBTOTAL' in xml  # el total sí es una fórmula
-
-
-def test_libro_grande_sin_recorrer_la_hoja_en_cada_fila(monkeypatch):
-    """Guardar un libro de muchas filas no puede recorrer la hoja entera en cada fila (ws.max_row, ws[n]): con miles
-    de facturas, eso convertía el guardado de una sociedad en minutos."""
-    from openpyxl.worksheet.worksheet import Worksheet
-    cuenta = {'n': 0}
-    for nombre in ('max_row', 'max_column'):
-        def contar(self, _original=getattr(Worksheet, nombre)):
-            cuenta['n'] += 1
-            return _original.fget(self)
-        monkeypatch.setattr(Worksheet, nombre, property(contar))
-    filas = [['PROVEEDOR %d, S.L.' % i, 'F-%d' % i, '%d,00' % i] for i in range(2000)]
-    filas[7][1] = FORMULA
-    wb = Workbook()
-    sii_excel._hoja_datos(wb, 'Datos', ['Nombre o Razón Social', 'Nº Serie + Nº Factura', 'Base Imponible'], filas,
-                          'FFFFFF', extra=[('Doble', lambda n, H: '=C%d*2' % n, None)])
-    assert cuenta['n'] < 100, cuenta
-    ws = wb['Datos']
-    assert ws.cell(row=9, column=2).data_type == 's'  # el nº de factura raro, como texto
-    assert ws.cell(row=9, column=4).data_type == 'f'  # la columna calculada, fórmula
 
 
 def test_anadir_protege_solo_las_columnas_de_datos():

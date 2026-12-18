@@ -108,42 +108,119 @@ def _valor(cabname, s):
     return s
 
 
-def _hoja_datos(wb, nombre, cab, filas, color, ej_int=False, columnas=None, extra=None):
-    """Escribe una hoja de datos. columnas = índices de cab a incluir (None = todas).
+def _plan_datos(nombre, cab, filas, color, ej_int=False, columnas=None, extra=None):
+    """Una hoja de datos, para escribirla al final con _escribir_datos, y ya desde ahora su índice de columnas (Hoja),
+    que usan las fórmulas de las otras hojas. columnas = índices de cab a incluir (None = todas).
     extra = lista de (cabecera, funcion(fila_excel, Hoja)->formula, formato)."""
-    ws = wb.create_sheet(nombre)
     idx = list(range(len(cab))) if columnas is None else columnas
-    sub = [cab[i] for i in idx]
     ex = extra or []
-    ws.append(sub + [e[0] for e in ex])
-    H = Hoja(nombre, sub + [e[0] for e in ex], len(filas))
+    H = Hoja(nombre, [cab[i] for i in idx] + [e[0] for e in ex], len(filas))
+    return {'cab': cab, 'filas': filas, 'color': color, 'ej_int': ej_int, 'idx': idx, 'extra': ex, 'H': H}, H
+
+
+def _formato_datos(nombre):
+    if nombre.startswith('Fecha'):
+        return FECHAH if ('Presentación' in nombre or 'Modificación' in nombre) else FECHA
+    if re.search(r'(Base|Cuota|Importe|Total)', nombre) and not NO_NUM.search(nombre):
+        return EUR
+    return None
+
+
+def _cabecera_color(ws, textos, color):
+    """La fila de títulos de una hoja de datos (como _hdr), para un libro que se escribe en flujo."""
+    st = _estilo(ws, font=Font(bold=True, color='FFFFFF'), fill=PatternFill('solid', fgColor=color),
+                 alignment=Alignment(wrap_text=True, vertical='center'))
+    ws.append([_celda(ws, t, st) if t is not None else None for t in textos])
+
+
+def _escribir_datos(ws, plan):
+    """Una hoja de datos (ver _plan_datos) fila a fila, en un libro write_only: la memoria no crece con las facturas."""
+    cab, filas, idx, ex, H = plan['cab'], plan['filas'], plan['idx'], plan['extra'], plan['H']
+    for j, nombre in enumerate(H.cab, 1):
+        ws.column_dimensions[L(j)].width = 20 if j == 1 else (13 if nombre not in ('Descripción Operación',) else 40)
+    ws.freeze_panes = 'B2'
+    ws.auto_filter.ref = 'A1:%s%d' % (L(len(H.cab)), max(len(filas) + 1, 2))
+    ws.sheet_properties.tabColor = plan['color']
+    _cabecera_color(ws, H.cab, plan['color'])
+    estilos = [_estilo(ws, number_format=f) if f else None for f in map(_formato_datos, H.cab)]
+    fijas = len(idx)  # las columnas extra son fórmulas de verdad; en las demás, lo que empieza por «=» es texto
     for n, r in enumerate(filas, 2):
         vals = []
         for i in idx:
             v = _valor(cab[i], r[i] if i < len(r) else '')
             if cab[i] == 'Ejercicio' and v is not None:
-                v = int(v) if ej_int else str(v)
+                v = int(v) if plan['ej_int'] else str(v)
             if cab[i] == 'Periodo' and v is not None:
                 v = str(r[i]).strip()
             vals.append(v)
         vals += [e[1](n, H) for e in ex]
-        _anadir(ws, vals, len(idx))  # las columnas extra sí son fórmulas
-    # formatos
-    for j, name in enumerate(H.cab, 1):
-        fmt = None
-        if name.startswith('Fecha'):
-            fmt = FECHAH if ('Presentación' in name or 'Modificación' in name) else FECHA
-        elif re.search(r'(Base|Cuota|Importe|Total)', name) and not NO_NUM.search(name):
-            fmt = EUR
-        if fmt:
-            for row in ws.iter_rows(min_row=2, min_col=j, max_col=j):
-                row[0].number_format = fmt
-        ws.column_dimensions[L(j)].width = 20 if j == 1 else (13 if name not in ('Descripción Operación',) else 40)
-    _hdr(ws, 1, color)
-    ws.freeze_panes = 'B2'
-    ws.auto_filter.ref = 'A1:%s%d' % (L(len(H.cab)), max(len(filas) + 1, 2))
-    ws.sheet_properties.tabColor = color
-    return ws, H
+        fila = []
+        for j, v in enumerate(vals):
+            literal = j < fijas and isinstance(v, str) and v.startswith('=')
+            fila.append(_celda(ws, v, estilos[j], texto=literal) if estilos[j] is not None or literal else v)
+        ws.append(fila)
+
+
+CAB_INCIDENCIAS = ['Categoría', 'Libro', 'NIF / ID', 'Nombre (AEAT)', 'Nº factura', 'Ejercicio', 'Periodo',
+                   'F. expedición', 'F. registro contable', 'F. presentación', 'Base total', 'Cuota', 'Detalle']
+
+
+def _escribir_incidencias(ws, inc):
+    """La hoja de incidencias, fila a fila: con muchas facturas también puede ser grande."""
+    ws.freeze_panes = 'A5'
+    ws.auto_filter.ref = 'A4:M%d' % max(4 + len(inc), 5)
+    _anchos(ws, {'A': 50, 'B': 9, 'C': 15, 'D': 14, 'E': 22, 'F': 9, 'G': 8, 'H': 12, 'I': 12, 'J': 16, 'K': 12, 'L': 11, 'M': 45})
+    ws.sheet_properties.tabColor = NARANJA
+    ws.append([_celda(ws, 'Incidencias y puntos a revisar', _estilo(ws, font=Font(bold=True, size=13, color=AZUL)))])
+    ws.append([_celda(ws, 'Plazos: recibidas 4 días hábiles desde registro contable; emitidas 4 días hábiles desde '
+                          'expedición; excluidos sábados, domingos y festivos nacionales (pestaña Festivos). Límite: antes '
+                          'del día 16 del mes siguiente.', _estilo(ws, font=Font(italic=True, color='595959')))])
+    ws.append([])
+    _cabecera_color(ws, CAB_INCIDENCIAS, NARANJA)
+    estilos = {7: _estilo(ws, number_format=FECHA), 8: _estilo(ws, number_format=FECHA),
+               9: _estilo(ws, number_format=FECHAH), 10: _estilo(ws, number_format=EUR), 11: _estilo(ws, number_format=EUR)}
+    for x in inc:
+        fila = []
+        for j in range(max(len(x), len(CAB_INCIDENCIAS))):
+            v = x[j] if j < len(x) else None
+            st = estilos.get(j)
+            literal = isinstance(v, str) and v.startswith('=')
+            fila.append(_celda(ws, v, st) if st is not None or literal else v)
+        ws.append(fila)
+
+
+def _copiar_hoja(o, d):
+    """Copia una hoja hecha en memoria (en un libro normal) a una del libro que se escribe en flujo: valores, estilos,
+    anchos, alturas, paneles, filtro y color de pestaña. Para las hojas pequeñas, que se montan con acceso libre."""
+    for k, dim in o.column_dimensions.items():
+        if dim.width:
+            d.column_dimensions[k].width = dim.width
+    for k, dim in o.row_dimensions.items():
+        if dim.height:
+            d.row_dimensions[k].height = dim.height
+    if o.freeze_panes:
+        d.freeze_panes = o.freeze_panes
+    if o.auto_filter.ref:
+        d.auto_filter.ref = o.auto_filter.ref
+    if o.sheet_properties.tabColor is not None:
+        d.sheet_properties.tabColor = copy(o.sheet_properties.tabColor)
+    celdas = o._cells
+    for r in range(1, o.max_row + 1):
+        fila = []
+        for c in range(1, o.max_column + 1):
+            x = celdas.get((r, c))
+            if x is None or (x.value is None and not x.has_style):
+                fila.append(None)
+                continue
+            y = Cell(d, row=1, column=1)
+            if x.has_style:
+                y.font, y.fill, y.border = copy(x.font), copy(x.fill), copy(x.border)
+                y.alignment, y.protection, y.number_format = copy(x.alignment), copy(x.protection), x.number_format
+            y.value = x.value
+            if x.data_type == 's' and isinstance(x.value, str) and x.value.startswith('='):
+                y.data_type = 's'  # texto de la AEAT o de un proveedor, no fórmula (ver _literal)
+            fila.append(y)
+        d.append(fila)
 
 
 def _con_info(cab, filas, obligatorias):
@@ -162,15 +239,18 @@ def _sum_cols(H, n, nombres):
 
 # ------------------------------------------------------------------ libro de una sociedad
 def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, conclusiones, anios):
-    """Devuelve (Workbook, métricas)."""
-    wb = Workbook()
+    """Devuelve (Workbook, métricas, incidencias). El libro se escribe en flujo (write_only), así que solo se puede
+    guardar una vez y la memoria no crece con las facturas: las hojas de datos y la de incidencias se escriben fila a
+    fila al final; las pequeñas (resúmenes, análisis…) se montan como siempre en un libro auxiliar y se copian."""
+    wb = Workbook()  # el auxiliar, para las hojas pequeñas
     wb.remove(wb.active)
     met = {'sociedad': soc, 'nif': nif}
     years = list(anios)
+    planes = {}  # las hojas de datos, que se escriben al final
 
-    # --- hojas de datos completas (al final del libro, se crean primero y se reordenan)
-    wsFR, HR_full = _hoja_datos(wb, 'Facturas Recibidas', cab_r, filas_r, AZUL)
-    wsFE, HE_full = _hoja_datos(wb, 'Facturas Emitidas', cab_e, filas_e, VERDE)
+    # --- hojas de datos completas (al final del libro)
+    planes['Facturas Recibidas'], HR_full = _plan_datos('Facturas Recibidas', cab_r, filas_r, AZUL)
+    planes['Facturas Emitidas'], HE_full = _plan_datos('Facturas Emitidas', cab_e, filas_e, VERDE)
 
     # --- con info
     ob_r = ['Nº Serie + Nº Factura', 'Ejercicio', 'Periodo', 'Fecha Registro Contable', 'NIF Emisor',
@@ -184,7 +264,8 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
                ('Cuota Soportada Total', lambda n, H: _sum_cols(H, n, cuotas_r), EUR),
                ('Proveedor (NIF/ID)', lambda n, H: '=IF(%s%d<>"",%s%d,%s%d)' % (
                    H.col['NIFEmisor'], n, H.col['NIFEmisor'], n, H.col['IdentificadorEmisor'], n), None)]
-    wsRC, HR = _hoja_datos(wb, 'Recibidas (con info)', cab_r, filas_r, AZUL, ej_int=True, columnas=ci_r, extra=extra_r)
+    planes['Recibidas (con info)'], HR = _plan_datos('Recibidas (con info)', cab_r, filas_r, AZUL, ej_int=True,
+                                                     columnas=ci_r, extra=extra_r)
 
     ob_e = ['Nº Serie + Nº Factura', 'Ejercicio', 'Periodo', 'Fecha Expedición', 'NIF Destinatario',
             'Nombre o Razón Social Destinatario', 'Tipo de factura', '(Factura) Tipo No Exenta', 'Estado Cuadre',
@@ -197,7 +278,8 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
                ('Cuota Repercutida Total', lambda n, H: _sum_cols(H, n, cuotas_e), EUR),
                ('Cliente (NIF/ID)', lambda n, H: '=IF(%s%d<>"",%s%d,%s%d)' % (
                    H.col['NIFDestinatario'], n, H.col['NIFDestinatario'], n, H.col['IdentificadorDestinatario'], n), None)]
-    wsEC, HE = _hoja_datos(wb, 'Emitidas (con info)', cab_e, filas_e, VERDE, ej_int=True, columnas=ci_e, extra=extra_e)
+    planes['Emitidas (con info)'], HE = _plan_datos('Emitidas (con info)', cab_e, filas_e, VERDE, ej_int=True,
+                                                    columnas=ci_e, extra=extra_e)
 
     # ---------- cálculos en Python (para valores estáticos, incidencias y métricas)
     XR = {c: i for i, c in enumerate(cab_r)}
@@ -561,26 +643,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
 
     # ---------- Incidencias
     inc = incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov, base_e, cuota_e, cli)
-    wsI = wb.create_sheet('Incidencias')
-    _titulo(wsI, 'Incidencias y puntos a revisar',
-            'Plazos: recibidas 4 días hábiles desde registro contable; emitidas 4 días hábiles desde expedición; '
-            'excluidos sábados, domingos y festivos nacionales (pestaña Festivos). Límite: antes del día 16 del mes siguiente.')
-    wsI.append([])
-    wsI.append(['Categoría', 'Libro', 'NIF / ID', 'Nombre (AEAT)', 'Nº factura', 'Ejercicio', 'Periodo', 'F. expedición',
-                'F. registro contable', 'F. presentación', 'Base total', 'Cuota', 'Detalle'])
-    for x in inc:
-        _anadir(wsI, x)
-    _hdr(wsI, 4, NARANJA)
-    for row in wsI.iter_rows(min_row=5):
-        row[7].number_format = FECHA
-        row[8].number_format = FECHA
-        row[9].number_format = FECHAH
-        row[10].number_format = EUR
-        row[11].number_format = EUR
-    wsI.freeze_panes = 'A5'
-    wsI.auto_filter.ref = 'A4:M%d' % max(wsI.max_row, 5)
-    _anchos(wsI, {'A': 50, 'B': 9, 'C': 15, 'D': 14, 'E': 22, 'F': 9, 'G': 8, 'H': 12, 'I': 12, 'J': 16, 'K': 12, 'L': 11, 'M': 45})
-    wsI.sheet_properties.tabColor = NARANJA
+    # (la hoja se escribe al final, fila a fila: _escribir_incidencias)
 
     # ---------- Festivos
     wsF = wb.create_sheet('Festivos')
@@ -613,7 +676,15 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
     orden = ['Conclusiones', 'Control descargas', 'IVA neto', 'Resumen Recibidas', 'Recibidas (con info)',
              'Análisis recibidas', 'Facturas UE', 'Resumen Emitidas', 'Emitidas (con info)', 'Análisis emitidas',
              'Incidencias', 'Festivos', 'Facturas Recibidas', 'Facturas Emitidas']
-    wb._sheets = [wb[n] for n in orden]
+    libro = Workbook(write_only=True)  # el que se guarda: en este orden, cada hoja de una vez
+    for nombre in orden:
+        ws = libro.create_sheet(nombre)
+        if nombre in planes:
+            _escribir_datos(ws, planes[nombre])
+        elif nombre == 'Incidencias':
+            _escribir_incidencias(ws, inc)
+        else:
+            _copiar_hoja(wb[nombre], ws)
 
     # ---------- métricas para redactar conclusiones
     def por_anio(filas, X, fb, fc):
@@ -639,7 +710,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
     met['claves_regimen_nif_iva'] = dict(claves)
     met['rectificativas_recibidas'] = sum(1 for r in filas_r if g(XR, r, 'Tipo de factura').startswith('R'))
     met['rectificativas_emitidas'] = sum(1 for r in filas_e if g(XE, r, 'Tipo de factura').startswith('R'))
-    return wb, met, inc
+    return libro, met, inc
 
 
 def _mensual(ws, r0, titulo, years, H, col, color):
@@ -759,10 +830,20 @@ def _estilo(ws, **atributos):
     return c._style
 
 
+class _Celda(Cell):
+    """Una celda con estilo para ws.append. Al añadir la fila en un libro write_only, openpyxl intenta primero tomarla
+    como valor y, al no poder, compone un mensaje de error con su repr (que calcula la coordenada) y lo descarta: con
+    un millón de facturas, eso eran millones de repr. Este es barato; lo demás, igual que una celda normal."""
+    __slots__ = ()
+
+    def __repr__(self):
+        return '<Celda>'
+
+
 def _celda(ws, valor, estilo=None, texto=True):
     """Celda para ws.append en un libro que se escribe en flujo (write_only). Con texto=True, lo que empieza por «=» se
-    guarda como texto (ver _literal)."""
-    c = Cell(ws, row=1, column=1, value=valor, style_array=copy(estilo) if estilo is not None else None)
+    guarda como texto (ver _literal). El estilo no se copia aquí: openpyxl ya hace su propia copia al crear la celda."""
+    c = _Celda(ws, row=1, column=1, value=valor, style_array=estilo)
     if texto and isinstance(valor, str) and valor.startswith('='):
         c.data_type = 's'
     return c
@@ -837,10 +918,21 @@ def _valor_dato(t, v):
     if t == 'f':
         return float(v)
     if t == 'd':
-        return datetime.strptime(v[:10], '%Y-%m-%d')
+        return _fecha_dato(v[:10], 10, '%Y-%m-%d')
     if t == 'dt':
-        return datetime.strptime(v, '%Y-%m-%d %H:%M:%S') if len(v) > 10 else datetime.strptime(v, '%Y-%m-%d')
+        return _fecha_dato(v, 19, '%Y-%m-%d %H:%M:%S') if len(v) > 10 else _fecha_dato(v, 10, '%Y-%m-%d')
     return v
+
+
+def _fecha_dato(v, largo, formato):
+    """Como datetime.strptime(v, formato), pero mucho más rápido con lo que escribe el programa (aaaa-mm-dd y
+    aaaa-mm-dd hh:mm:ss): con un millón de facturas, strptime se llevaba una parte apreciable del consolidado."""
+    if len(v) == largo and v[4] == '-' and v[7] == '-':
+        try:
+            return datetime.fromisoformat(v)
+        except ValueError:
+            pass
+    return datetime.strptime(v, formato)
 
 
 def _tipo_columna(h):

@@ -224,7 +224,8 @@ def guia(cfg):
                          'y el anterior como consulta. Si los dos descargan, se pisarán los ficheros.')],
                 ir=['configurar', 'vista']),
             _tema('actualizar', 'Actualizaciones', 'Las versiones nuevas llegan solas', [
-                ('p', 'Al abrirse, Control SII mira si hay una versión nueva. Si la hay, te la ofrece arriba con lo que trae. '
+                ('p', 'Al abrirse, y luego cada 4 horas si la dejas abierta, Control SII mira si hay una versión nueva. Si la '
+                      'hay, te la ofrece arriba con lo que trae. '
                       '**Actualizar ahora** abre una ventanita con el progreso, cierra esta y vuelve a abrir Control SII con '
                       'la versión nueva. Tu configuración y tus datos no cambian.'),
                 ('p', 'Si hay una descarga en marcha, espera a que termine. Con **Más tarde** te lo vuelve a ofrecer la '
