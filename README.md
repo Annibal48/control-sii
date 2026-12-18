@@ -311,12 +311,16 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - Nada sale del ordenador: no hay servidor propio, cuentas ni telemetría. El programa solo se conecta con la AEAT (las consultas, con el certificado de cada sociedad) y con la API de GitHub (la versión nueva). El instalador baja además el programa de GitHub y, si faltan, uv (astral.sh), Python y sus librerías (PyPI). Las facturas, los libros y los Excel solo se escriben en tu disco o en la carpeta compartida que elijas.
 - Con la AEAT solo hay consultas: no existe código para presentar ni anular nada. La validación TLS del servidor es la normal de Windows.
 - La clave privada de los certificados nunca se lee, se copia ni se guarda: Windows la usa para la conexión.
+- Si una sociedad tiene varios certificados, se usa uno que Windows dé por bueno: su cadena llega a una entidad raíz de confianza y sirve para identificarse ante un servidor. Entre esos, el que más tarde caduca; así, uno de prueba o hecho a mano que dure más no gana al de verdad. Si solo hay uno y no lo es, se usa igual: el registro de la descarga lo avisa y «Sociedades y certificados» lo marca.
 - Las versiones nuevas se buscan por el número fijo del repositorio en GitHub, no por el nombre de la cuenta: si la cuenta cambia de nombre y otra persona registra el antiguo, no se instala nada suyo.
 - El instalador fija las librerías de Python a las que existían cuando se publicó esa versión (`uv tool install --exclude-newer <fecha>`): una versión posterior de una librería no entra sin una versión nueva de Control SII.
 - PowerShell se lanza por su ruta completa (no se ejecuta un `powershell.exe` dejado en la carpeta actual).
 - El NIF y la carpeta de cada sociedad se validan antes de usarlos en la consulta y en las rutas.
 - Los textos de la AEAT, de los proveedores y del libro contable se guardan en los Excel como texto, nunca como fórmulas.
 - Los libros contables se leen con tope de tamaño, filas y columnas.
+- Cada usuario de Windows tiene su propia tarea programada («Control SII (usuario)»). Así, en un ordenador compartido o en un servidor de escritorios remotos, nadie pisa ni borra la de otro.
+- Las pruebas de GitHub usan las acciones fijadas por su commit exacto, no por una etiqueta que su dueño puede mover, y no guardan credenciales.
+- Lo descargado se guarda sin cifrar en la carpeta que elijas, porque son Excel y CSV para abrir con cualquier programa. Para protegerlo, cifra el disco con BitLocker y, si usas una carpeta compartida, deja que la proteja SharePoint u OneDrive.
 
 ### Desarrollo
 

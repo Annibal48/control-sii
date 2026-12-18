@@ -7,11 +7,25 @@ from datetime import date, datetime
 from controlsii.nif import normalizar
 from controlsii.sistema import POWERSHELL
 
+# valido: si Windows lo da por bueno, con el mismo criterio que la descarga (Test-CertificadoValido en
+# motor/descargar.ps1): su cadena llega a una entidad raíz de confianza y, si limita sus usos, sirve para identificarse
 _PS = r'''
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+function Test-CertificadoValido($c) {
+  $eku = @($c.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] })
+  if ($eku.Count -gt 0) {
+    $usos = @($eku[0].EnhancedKeyUsages | ForEach-Object { $_.Value })
+    if (-not ($usos -contains '1.3.6.1.5.5.7.3.2' -or $usos -contains '2.5.29.37.0')) { return $false }
+  }
+  $cadena = New-Object Security.Cryptography.X509Certificates.X509Chain
+  $cadena.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+  $cadena.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(5)
+  try { return [bool]$cadena.Build($c) } catch { return $false } finally { $cadena.Reset() }
+}
 $l = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.HasPrivateKey } | ForEach-Object {
   [pscustomobject]@{ subject = $_.Subject; emisor = $_.Issuer; desde = $_.NotBefore.ToString('yyyy-MM-dd');
-                     hasta = $_.NotAfter.ToString('yyyy-MM-dd'); huella = $_.Thumbprint } })
+                     hasta = $_.NotAfter.ToString('yyyy-MM-dd'); huella = $_.Thumbprint;
+                     valido = (Test-CertificadoValido $_) } })
 ConvertTo-Json -InputObject $l -Compress -Depth 3
 '''
 
@@ -37,7 +51,8 @@ def interpretar(subject):
 
 
 def listar():
-    """Certificados con clave privada. Devuelve (lista, error). Cada elemento: nif, nombre, titular, hasta (date), dias, huella."""
+    """Certificados con clave privada. Devuelve (lista, error). Cada elemento: nif, nombre, titular, hasta (date), dias,
+    huella, emisor y valido (si Windows lo da por bueno)."""
     try:
         r = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', _PS],
                            capture_output=True, timeout=60, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -57,17 +72,23 @@ def listar():
         desde = datetime.strptime(d['desde'], '%Y-%m-%d').date()
         res.append({'nif': nif, 'nombre': nombre, 'titular': titular, 'hasta': hasta, 'desde': desde,
                     'dias': (hasta - hoy).days, 'vigente': desde <= hoy <= hasta, 'huella': d['huella'],
-                    'subject': d['subject']})
+                    'subject': d['subject'], 'emisor': d.get('emisor') or '', 'valido': bool(d.get('valido', True))})
     return res, None
 
 
+def _preferencia(c):
+    """Entre varios certificados de una sociedad, como la descarga: primero los que Windows da por buenos y, entre
+    ellos, el que más tarde caduca (uno de prueba que dure más no gana al de verdad)."""
+    return c.get('valido', True), c['hasta']
+
+
 def de_sociedades(certs):
-    """Un certificado por NIF de sociedad (el vigente que más tarde caduca)."""
+    """Un certificado por NIF de sociedad (el vigente que se usaría para descargar)."""
     mejor = {}
     for c in certs:
         if not c['nif'] or not c['vigente']:
             continue
-        if c['nif'] not in mejor or c['hasta'] > mejor[c['nif']]['hasta']:
+        if c['nif'] not in mejor or _preferencia(c) > _preferencia(mejor[c['nif']]):
             mejor[c['nif']] = c
     return sorted(mejor.values(), key=lambda c: c['nombre'])
 
@@ -77,7 +98,7 @@ def buscar(certs, nif, patrones=None):
     nif = normalizar(nif)
     pats = [p.replace('{nif}', re.escape(nif)) for p in (patrones or ['VATES-{nif}', r'\(R:\s*{nif}\)'])]
     vale = [c for c in certs if c['vigente'] and (c['nif'] == nif or any(re.search(p, c['subject']) for p in pats))]
-    return max(vale, key=lambda c: c['hasta']) if vale else None
+    return max(vale, key=_preferencia) if vale else None
 
 
 def estado_texto(c):
@@ -85,6 +106,8 @@ def estado_texto(c):
         return '[red]✗ sin certificado[/]'
     if c['dias'] < 0:
         return '[red]✗ caducado[/]'
+    if not c.get('valido', True):
+        return '[yellow]⚠ Windows no lo da por bueno[/]'
     if c['dias'] <= 30:
         return f'[yellow]⚠ caduca en {c["dias"]} días[/]'
     return '[green]✓[/]'

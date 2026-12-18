@@ -108,6 +108,23 @@ def test_buscar_certificado_vigente_mas_largo():
     assert CERT.buscar(certs, cif('B', '2222222')) is None
 
 
+def test_mejor_el_certificado_que_windows_da_por_bueno():
+    """Uno de prueba (o hecho a mano) que dure más no gana al de verdad: primero los que Windows da por buenos, como en
+    la descarga. Si solo hay uno que no lo es, se usa igual, con su aviso."""
+    n = cif('B', '0010001')
+    bueno = {'nif': n, 'nombre': 'A', 'vigente': True, 'hasta': date(2027, 1, 1), 'dias': 400, 'subject': '', 'valido': True}
+    prueba = dict(bueno, hasta=date(2036, 1, 1), dias=3000, valido=False)
+    assert CERT.buscar([prueba, bueno], n) is bueno and CERT.de_sociedades([prueba, bueno]) == [bueno]
+    assert CERT.buscar([prueba], n) is prueba  # el único: se usa, y se avisa
+    assert 'no lo da por bueno' in CERT.estado_texto(prueba) and CERT.estado_texto(bueno) == '[green]✓[/]'
+    from controlsii.ventana.api import estado_cert
+    assert estado_cert(prueba)['estado'] == 'dudoso' and estado_cert(bueno)['estado'] == 'ok'
+    # el mismo criterio en la lista de certificados y en la descarga
+    motor = open(os.path.join(RAIZ, 'src', 'controlsii', 'motor', 'descargar.ps1'), encoding='utf-8', errors='replace').read()
+    for clave in ('Test-CertificadoValido', '1.3.6.1.5.5.7.3.2', '2.5.29.37.0', 'X509RevocationMode]::NoCheck'):
+        assert clave in motor and clave in CERT._PS, clave
+
+
 # ---------------------------------------------------------------- revisión de meses
 def test_revision_profunda_una_vez_al_mes():
     cfg = {'revisar_meses': 1, 'revision_profunda_meses': 12}

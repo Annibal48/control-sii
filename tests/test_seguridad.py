@@ -386,6 +386,34 @@ def test_guardar_acaba_avisando_si_sigue_bloqueado(monkeypatch):
         C.guardar(C.nueva())
 
 
+def test_la_tarea_lleva_el_usuario_de_windows(monkeypatch):
+    """En un ordenador con varios usuarios (o un servidor de escritorios remotos) cada uno tiene su tarea. La de antes de
+    la 0.2.27, sin usuario en el nombre, se quita solo si es suya. Nunca se toca el Programador de tareas de verdad."""
+    monkeypatch.setenv('USERNAME', 'ana.lópez')
+    assert P.nombre_tarea() == 'Control SII (ana.lópez)'
+    monkeypatch.setenv('USERNAME', 'raro\\nombre*')
+    assert P.nombre_tarea() == 'Control SII (raro_nombre_)'  # lo que Windows no admite en el nombre de una tarea
+    monkeypatch.setenv('USERNAME', 'ana')
+    ordenes = []
+    monkeypatch.setattr(P, '_ps', lambda s: ordenes.append(s) or (0, '20/12/2026 09:00|x|0', ''))
+    assert P.crear({'frecuencia': 'diaria', 'hora': '09:00'}) == (True, '20/12/2026 09:00|x|0')
+    for orden in ordenes[-1:] + [P.borrar() and ordenes[-1], P.estado() and ordenes[-1]]:
+        assert "-TaskName 'Control SII (ana)'" in orden and "-TaskName 'Control SII' " in orden  # la suya y la antigua
+        assert 'Principal.UserId -in' in orden  # la antigua, solo si es de este usuario
+
+
+def test_las_acciones_de_la_ci_van_fijadas_por_commit():
+    """Una etiqueta (v7) la puede mover su dueño; un commit, no: lo que se ejecuta en la CI no cambia sin cambiar aquí."""
+    usos = []
+    for f in glob.glob(os.path.join(RAIZ, '.github', 'workflows', '*.yml')):
+        for linea in open(f, encoding='utf-8'):
+            m = re.search(r'uses:\s*([^\s#]+)', linea)
+            if m and not m.group(1).startswith('./'):
+                usos.append(m.group(1))
+                assert re.fullmatch(r'[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40}', m.group(1)), (f, linea)
+    assert usos  # hay acciones, y todas fijadas
+
+
 def test_quitar_una_tarea_que_no_existe_vale(monkeypatch):
     ordenes = []
     monkeypatch.setattr(P, '_ps', lambda s: ordenes.append(s) or (0, 'no había ninguna', ''))

@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# Las acciones van fijadas por el commit exacto (con la versión al lado), no por una etiqueta que su dueño puede mover:
+# así nadie puede cambiar lo que se ejecuta aquí sin que cambie este fichero. checkout no guarda las credenciales en el
+# repositorio descargado: estas pruebas no suben nada.
 jobs:
   tests:
     name: Python ${{ matrix.python }} (Windows)
@@ -18,8 +21,10 @@ jobs:
       matrix:
         python: ["3.10", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           python-version: ${{ matrix.python }}
       - name: Tests
@@ -29,8 +34,10 @@ jobs:
     name: Paquete instalable
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: Construir e instalar como lo hace el instalador
         shell: pwsh
         run: |

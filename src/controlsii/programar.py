@@ -1,5 +1,6 @@
-"""Tarea programada de Windows que lanza la descarga. Se crea solo para el usuario actual (sin administrador),
-porque los certificados están en su almacén personal."""
+"""Tarea programada de Windows que lanza la descarga. Se crea solo para el usuario actual (sin administrador), con su
+nombre en el de la tarea, porque los certificados están en su almacén personal."""
+import getpass
 import os
 import re
 import subprocess
@@ -7,9 +8,17 @@ import sys
 from controlsii.sistema import POWERSHELL
 
 CARPETA_TAREA = '\\ControlSII\\'
-NOMBRE_TAREA = 'Control SII'
+TAREA_ANTIGUA = 'Control SII'  # hasta la 0.2.26, sin el usuario: en un ordenador con varios usuarios chocaban
+_ES_MIA = '$a.Principal.UserId -in @([Security.Principal.WindowsIdentity]::GetCurrent().Name, $env:USERNAME)'
 DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 _DIAS_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+
+def nombre_tarea():
+    """Una tarea por usuario de Windows, «Control SII (ana)»: en un ordenador compartido o en un servidor de escritorios
+    remotos cada persona tiene la suya, con sus certificados, y no pisa ni borra la de otra."""
+    usuario = re.sub(r'[^\w.\- ]', '_', os.environ.get('USERNAME') or getpass.getuser() or '').strip()[:60]
+    return 'Control SII (%s)' % (usuario or 'usuario')
 
 
 def comando():
@@ -29,6 +38,13 @@ def _ps(script):
 
 def _q(s):
     return "'" + str(s).replace("'", "''") + "'"
+
+
+def _antigua(accion):
+    """La tarea de antes de la 0.2.27 (sin usuario en el nombre), solo si es de este usuario: la de otro, Windows no la
+    deja ver ni tocar. accion: lo que se hace con ella ($a)."""
+    return (f'$a = Get-ScheduledTask -TaskName {_q(TAREA_ANTIGUA)} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
+            f'if ($a -and ({_ES_MIA})) {{ {accion} }}; ')
 
 
 def _xml(prog, exe, args):
@@ -83,15 +99,18 @@ def crear(prog):
     if prog.get('frecuencia') not in ('diaria', 'semanal', 'mensual'):
         return borrar()
     exe, args = comando()
+    nombre = nombre_tarea()
     fd, ruta = tempfile.mkstemp(suffix='.xml')
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         fh.write(_xml(prog, exe, args))
-    try:
+    try:  # la suya, y fuera la de antes si era de este usuario (si no, se dispararían las dos)
         cod, out, err = _ps(
             f"$x = [IO.File]::ReadAllText({_q(ruta)}, [Text.Encoding]::UTF8).Replace('__USUARIO__', "
             "[Security.SecurityElement]::Escape([Security.Principal.WindowsIdentity]::GetCurrent().Name)); "
-            f'Register-ScheduledTask -Xml $x -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -Force | Out-Null; '
-            f'(Get-ScheduledTaskInfo -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)}).NextRunTime.ToString("dd/MM/yyyy HH:mm")')
+            f'Register-ScheduledTask -Xml $x -TaskName {_q(nombre)} -TaskPath {_q(CARPETA_TAREA)} -Force | Out-Null; '
+            + _antigua(f'Unregister-ScheduledTask -TaskName {_q(TAREA_ANTIGUA)} -TaskPath {_q(CARPETA_TAREA)} -Confirm:$false '
+                       '-ErrorAction SilentlyContinue') +
+            f'(Get-ScheduledTaskInfo -TaskName {_q(nombre)} -TaskPath {_q(CARPETA_TAREA)}).NextRunTime.ToString("dd/MM/yyyy HH:mm")')
     finally:
         os.remove(ruta)
     if cod != 0:
@@ -100,20 +119,25 @@ def crear(prog):
 
 
 def borrar():
-    """Quita la tarea programada. Si no había ninguna, también vale (True): no queda nada programado."""
-    cod, out, err = _ps("$ErrorActionPreference = 'Stop'; "
-                        f'$t = Get-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
-                        f'if ($t) {{ Unregister-ScheduledTask -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -Confirm:$false; "borrada" }} '
-                        'else { "no había ninguna" }; exit 0')
+    """Quita la tarea programada de este usuario (y la de antes de la 0.2.27, si era suya). Si no había ninguna, también
+    vale (True): no queda nada programado."""
+    nombre, ruta = nombre_tarea(), _q(CARPETA_TAREA)
+    cod, out, err = _ps("$ErrorActionPreference = 'Stop'; $hecho = $false; "
+                        f'$t = Get-ScheduledTask -TaskName {_q(nombre)} -TaskPath {ruta} -ErrorAction SilentlyContinue; '
+                        f'if ($t) {{ Unregister-ScheduledTask -TaskName {_q(nombre)} -TaskPath {ruta} -Confirm:$false; $hecho = $true }}; '
+                        + _antigua(f'Unregister-ScheduledTask -TaskName {_q(TAREA_ANTIGUA)} -TaskPath {ruta} -Confirm:$false; $hecho = $true') +
+                        'if ($hecho) { "borrada" } else { "no había ninguna" }; exit 0')
     if cod != 0:
         return False, 'No he podido quitar la tarea: ' + (err.splitlines() or [''])[0]
     return True, out
 
 
 def estado():
-    """Devuelve None si no hay tarea, o {'proxima': 'dd/mm/aaaa hh:mm', 'ultima': ..., 'resultado': int}."""
-    cod, out, _ = _ps(f'$i = Get-ScheduledTaskInfo -TaskName {_q(NOMBRE_TAREA)} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
-                      'if ($i) { "{0}|{1}|{2}" -f $i.NextRunTime, $i.LastRunTime, $i.LastTaskResult }')
+    """Devuelve None si no hay tarea, o {'proxima': 'dd/mm/aaaa hh:mm', 'ultima': ..., 'resultado': int}. Mira la de
+    este usuario y, si no la hay, la de antes de la 0.2.27 si es suya (hasta que se vuelva a guardar la programación)."""
+    cod, out, _ = _ps(f'$t = Get-ScheduledTask -TaskName {_q(nombre_tarea())} -TaskPath {_q(CARPETA_TAREA)} -ErrorAction SilentlyContinue; '
+                      'if (-not $t) { ' + _antigua('$t = $a') + '}; '
+                      'if ($t) { $i = $t | Get-ScheduledTaskInfo; "{0}|{1}|{2}" -f $i.NextRunTime, $i.LastRunTime, $i.LastTaskResult }')
     if cod != 0 or not out:
         return None
     p = out.split('|')

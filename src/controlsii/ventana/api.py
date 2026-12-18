@@ -325,6 +325,9 @@ def estado_cert(c):
         return {'estado': 'sin', 'texto': 'Sin certificado', 'clase': 'p-mal', 'hasta': ''}
     if c['dias'] < 0:
         return {'estado': 'caducado', 'texto': 'Caducado', 'clase': 'p-mal', 'hasta': c['hasta'].strftime('%d/%m/%Y')}
+    if not c.get('valido', True):  # su emisor no es de confianza o no sirve para identificarse: la AEAT puede rechazarlo
+        return {'estado': 'dudoso', 'texto': 'Windows no lo da por bueno', 'clase': 'p-aviso',
+                'hasta': c['hasta'].strftime('%d/%m/%Y')}
     if c['dias'] <= 30:
         return {'estado': 'caduca', 'texto': 'Caduca en %d días' % c['dias'], 'clase': 'p-aviso',
                 'hasta': c['hasta'].strftime('%d/%m/%Y')}

@@ -108,12 +108,30 @@ function Read-Json([string]$ruta) {
   return ([IO.File]::ReadAllText($ruta, [Text.Encoding]::UTF8) | ConvertFrom-Json)
 }
 
+function Test-CertificadoValido($c) {
+  # Que Windows lo de por bueno: su cadena llega a una entidad raiz de confianza (no es uno de prueba ni hecho a mano)
+  # y, si el certificado limita sus usos, uno de ellos es identificarse ante un servidor, que es lo que hace con la AEAT.
+  # Sin consultar la revocacion: eso ya lo hace Windows al conectar, y aqui solo haria esperar.
+  $eku = @($c.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] })
+  if ($eku.Count -gt 0) {
+    $usos = @($eku[0].EnhancedKeyUsages | ForEach-Object { $_.Value })
+    if (-not ($usos -contains '1.3.6.1.5.5.7.3.2' -or $usos -contains '2.5.29.37.0')) { return $false }
+  }
+  $cadena = New-Object Security.Cryptography.X509Certificates.X509Chain
+  $cadena.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+  $cadena.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(5)
+  try { return [bool]$cadena.Build($c) } catch { return $false } finally { $cadena.Reset() }
+}
+
 function Get-Certificado([string]$n) {
-  # Certificado vigente, con clave privada, cuyo titular es la entidad con ese NIF.
+  # Certificado vigente, con clave privada, cuyo titular es la entidad con ese NIF. Si hay varios, primero los que
+  # Windows da por buenos y, entre ellos, el que mas tarde caduca: asi uno de prueba que dure mas no gana al de verdad.
+  # Si ninguno lo es, se usa igual (como antes) y el registro lo avisa: la AEAT dira si lo acepta.
   $ahora = Get-Date
   Get-ChildItem Cert:\CurrentUser\My |
     Where-Object { $s = $_.Subject; (@($PatronesCert | Where-Object { $s -match $_.Replace('{nif}', [regex]::Escape($n)) }).Count -gt 0) -and $_.HasPrivateKey -and $_.NotAfter -gt $ahora -and $_.NotBefore -le $ahora } |
-    Sort-Object NotAfter -Descending | Select-Object -First 1
+    Sort-Object @{ Expression = { Test-CertificadoValido $_ }; Descending = $true }, @{ Expression = 'NotAfter'; Descending = $true } |
+    Select-Object -First 1
 }
 
 function Get-Url([string]$libro, [string]$n, [string]$ej, [string]$per) {
@@ -325,6 +343,9 @@ try {
       $resumen.errores++; $resumen.sociedades += $item; continue
     }
     Write-Log ("{0} ({1}): {2} periodos. Certificado valido hasta {3:dd/MM/yyyy}" -f $soc.carpeta, $soc.nif, $pers.Count, $cert.NotAfter)
+    if (-not (Test-CertificadoValido $cert)) {
+      Write-Log ("   AVISO: Windows no da por bueno el certificado de {0} (su emisor no es de confianza o no sirve para identificarse). La AEAT puede rechazarlo." -f $soc.nif)
+    }
     $dsoc = Join-Path $Work ($soc.carpeta -replace '[^A-Za-z0-9]+', '_')
     New-Item -ItemType Directory -Force -Path $dsoc | Out-Null
 
