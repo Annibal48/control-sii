@@ -187,7 +187,9 @@ select.campo { padding-right: 8px; }
 .cuenta { color: var(--texto-2); margin-left: 4px; }
 .p-prov { background: #6E3C8C; }
 h2.grande { font-size: 28px; line-height: 32px; }
-.resumen-datos { display: flex; flex-wrap: wrap; gap: 16px; align-items: baseline; font-size: 13px; color: var(--texto-2); }
+.resumen-cifras { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 40px; }
+.cifra-datos { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cifra-valor { font-size: 18px; line-height: 24px; font-weight: 500; color: var(--texto); white-space: nowrap; }
 .desliza { overflow-x: auto; }
 .casilla-texto { display: inline-flex; align-items: center; gap: 8px; color: var(--texto-2); cursor: pointer; }
 .casilla-texto input { accent-color: var(--tinta); margin: 0; }

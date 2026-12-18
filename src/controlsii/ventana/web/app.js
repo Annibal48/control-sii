@@ -28,9 +28,10 @@ function svg(d, tam = 16) {
   return s;
 }
 function html(cadena) { const d = el('div'); d.innerHTML = cadena; return d; }  // solo para el HTML de Rich
-const fmt = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 const eur = (x) => (x === null || x === undefined || x === '' ? '' : fmt.format(Number(x)) + ' €');
-const ent = (n) => new Intl.NumberFormat('es-ES').format(n);
+// recuentos con el punto de los miles siempre (7.334, como los importes; el español de serie no lo pone en 4 cifras)
+const ent = (n) => new Intl.NumberFormat('es-ES', { useGrouping: 'always' }).format(n);
 const punto = (clase) => el('span', { class: 'punto ' + clase });
 const puntoVivo = () => el('span', { class: 'punto p-curso vivo', 'aria-hidden': 'true' });  // algo en marcha
 
@@ -582,10 +583,14 @@ function vistaDatos() {
   if (estado.dcargando && !r) partes.push(cargando('Leyendo las facturas descargadas…'));
   if (r && r.ok) {
     const ambos = f.libro === 'ambos', todas = !f.nif;
-    const resumen = el('div', { class: 'resumen-datos' },
-      el('span', { class: 'm' }, ent(r.total) + ' facturas · base ' + eur(r.suma.base) + ' · IVA ' + eur(r.suma.cuota) + ' · total ' + eur(r.suma.total)),
-      r.anuladas ? el('span', { class: 'nota', text: r.anuladas + ' anuladas no suman' }) : null,
-      estado.dcargando ? el('span', { class: 'nota', text: 'Actualizando…' }) : null);
+    // cada cifra con su etiqueta encima, como las de Estadísticas pero sin tarjeta: se leen de un vistazo
+    const cifra = (etiqueta, valor, debajo) => el('div', { class: 'cifra-datos' },
+      el('span', { class: 'etiqueta', text: etiqueta }), el('span', { class: 'm cifra-valor', text: valor }), debajo || null);
+    const anuladas = r.anuladas === 1 ? '1 anulada, que no suma' : r.anuladas + ' anuladas, que no suman';
+    const resumen = el('div', { class: 'resumen-cifras', 'aria-live': 'polite' },
+      cifra('Facturas', ent(r.total), r.anuladas ? el('span', { class: 'nota', text: anuladas }) : null),
+      cifra('Base imponible', eur(r.suma.base)), cifra('IVA', eur(r.suma.cuota)), cifra('Total', eur(r.suma.total)),
+      estado.dcargando ? el('span', { class: 'nota', style: 'align-self: center', text: 'Actualizando…' }) : null);
     // exportar va arriba, junto al resumen: con muchas facturas, debajo de la tabla no se llega a ver
     const exportar = el('div', { class: 'botones', style: 'margin-left: auto' },
       el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: estado.ddesglose, onchange: (ev) => { estado.ddesglose = ev.target.checked; } }), 'Con el desglose por tipo de IVA'),
