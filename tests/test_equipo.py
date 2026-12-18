@@ -197,6 +197,21 @@ def _sincronizar(origen, destino):
                     ignore=shutil.ignore_patterns('~$*'))
 
 
+def _leer_json(ruta, espera=2.0):
+    """El JSON de ruta. En Windows, abrirlo justo cuando otro hilo lo sustituye (el latido del candado, con os.replace)
+    da PermissionError un instante: se reintenta (el programa, en equipo.leer, lo toma por «no hay» y vuelve a mirar)."""
+    import time
+    fin = time.time() + espera
+    while True:
+        try:
+            with open(ruta, encoding='utf-8') as f:
+                return json.load(f)
+        except PermissionError:
+            if time.time() > fin:
+                raise
+            time.sleep(0.01)
+
+
 def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
     import time
     ana = _ana(tmp_path, monkeypatch)
@@ -211,9 +226,9 @@ def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
         assert c['pc'] == 'PC-ANA' and c['inicio'] == '2026-12-15T09:00:00'
         reloj[0] = datetime(2026, 12, 15, 9, 1, 0)  # se renueva cada minuto
         fin = time.time() + 5
-        while json.load(open(ruta, encoding='utf-8'))['latido'] != '2026-12-15T09:01:00' and time.time() < fin:
+        while _leer_json(ruta)['latido'] != '2026-12-15T09:01:00' and time.time() < fin:
             time.sleep(0.02)
-        assert json.load(open(ruta, encoding='utf-8'))['latido'] == '2026-12-15T09:01:00'
+        assert _leer_json(ruta)['latido'] == '2026-12-15T09:01:00'
         # el ordenador de Luis lo ve (cuando OneDrive lo ha sincronizado)
         _sincronizar(ana['carpeta_datos'], compartida)
         monkeypatch.setattr(E, 'quien', lambda: {'pc': 'PC-LUIS', 'usuario': 'luis'})
