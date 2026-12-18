@@ -33,8 +33,10 @@ def _r(tit, otra, num, fecha, base, cuota, isp='N', estado='Correcta'):
         Total_Factura=base + (0 if isp == 'S' else cuota), Estado=estado).get(c, '') for c in CAB_REC]]
 
 
-def _datos(tmp_path):
+def _datos(tmp_path, emi_extra=(), rec_extra=(), anteriores=None):
     cfg = C.nueva()
+    if anteriores is not None:
+        cfg['nif_anteriores'] = anteriores
     cfg['carpeta_datos'] = str(tmp_path / 'datos')
     cfg['sociedades'] = [{'nif': n, 'nombre': NOMBRES[n], 'carpeta': '%d. EMPRESA' % i}
                          for i, n in enumerate((UNO, DOS, TRES), 1)]
@@ -66,8 +68,8 @@ def _datos(tmp_path):
         _r(DOS, UNO, 'F-8', '2026-01-02', 40.0, 8.4),
         _r(DOS, UNO, 'F-9', '2025-06-01', 1.0, 0.21),
     ]
-    escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
-    escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
+    escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi + list(emi_extra))
+    escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec + list(rec_extra))
     C.guardar(cfg)
     return C.cargar()
 
@@ -100,6 +102,29 @@ def test_clasifica_cada_caso(tmp_path):
     # por pareja: UNO → DOS lleva la diferencia de F-2 (2 € de base no; la base es igual: 0) y la de cuota
     uno_dos = next(f for f in parejas if f[0] == NOMBRES[UNO] and f[1] == NOMBRES[DOS])
     assert uno_dos[6] == 0.0 and uno_dos[9] == pytest.approx(42.0 + 21.0 + 10.5 + 0.0 + 8.4 - (21 + 40 + 10.5 + 63 + 8.4))
+
+
+def test_nif_anterior_de_una_sociedad(tmp_path):
+    """Una sociedad que cambió de NIF (de S.L. a S.A.): lo que otra del grupo registró con el NIF anterior es suyo."""
+    viejo = 'B00000009'
+    emi = [_e(UNO, DOS, 'V-1', '2026-01-12', 60.0, 12.6)]
+    rec = [_r(DOS, viejo, 'V-1', '2026-01-12', 60.0, 12.6),  # DOS la registró con el NIF anterior de UNO
+           _r(UNO, viejo, 'Y-1', '2026-01-13', 5.0, 1.05)]   # de su NIF anterior a sí misma: no es intragrupo
+    num = lambda p: (p[1] or p[2])['num']  # noqa: E731
+    sin = G.calcular(_datos(tmp_path / 'sin', emi, rec), OP)
+    assert [p[0] for p in sin['pares'] if num(p) == 'V-1'] == [G.SOLO_E]  # sin saberlo, la recibida no es del grupo
+    con = G.calcular(_datos(tmp_path / 'con', emi, rec, anteriores={UNO: [viejo], '_nota': 'de S.L. a S.A.'}), OP)
+    assert [p[0] for p in con['pares'] if num(p) == 'V-1'] == [G.CUADRA]
+    assert not any(num(p) == 'Y-1' for p in con['pares'])
+    assert con['cuenta'][G.CUADRA] == sin['cuenta'][G.CUADRA] + 1 and G.SOLO_E not in con['cuenta'] - sin['cuenta']
+
+
+def test_nif_anteriores_de_la_configuracion():
+    assert C.nif_anteriores({}) == {} and C.nif_anteriores(None) == {}
+    assert C.nif_anteriores({'nif_anteriores': {'a00000001': ['b00000001', ' B00000002 '], '_nota': ['x']}}) == {
+        'B00000001': 'A00000001', 'B00000002': 'A00000001'}
+    assert C.nif_anteriores({'nif_anteriores': {'A00000001': 'B00000001'}}) == {'B00000001': 'A00000001'}  # sin lista
+    assert C.nif_anteriores({'nif_anteriores': ['B00000001']}) == {}  # mal escrito: no se tiene en cuenta
 
 
 def test_sin_facturas_en_las_fechas(tmp_path):

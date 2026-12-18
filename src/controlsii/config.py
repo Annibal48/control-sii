@@ -99,6 +99,22 @@ def reemplazar(tmp, ruta, intentos=6, conservar=False):
             time.sleep(0.2 * (intento + 1))
 
 
+def nif_anteriores(cfg):
+    """{NIF anterior: NIF actual} de las sociedades que cambiaron de NIF (por ejemplo, al pasar de S.L. a S.A.), según
+    «nif_anteriores» de config.json: {"NIF actual": ["NIF anterior", ...]}. La descarga lo usa para aceptar los libros
+    antiguos que la AEAT da con el NIF anterior (motor/sii_comun.py) y el cruce intragrupo, para tomar como de la
+    sociedad lo que las demás registraron con ese NIF. Las claves que empiezan por «_» son notas."""
+    d = (cfg or {}).get('nif_anteriores')
+    out = {}
+    for actual, viejos in (d.items() if isinstance(d, dict) else ()):
+        if str(actual).startswith('_'):
+            continue
+        for viejo in ([viejos] if isinstance(viejos, str) else viejos if isinstance(viejos, (list, tuple)) else ()):
+            if str(viejo).strip():
+                out[str(viejo).strip().upper()] = str(actual).strip().upper()
+    return out
+
+
 def guardar(cfg):
     os.makedirs(os.path.dirname(ruta_config()), exist_ok=True)
     tmp = tmp_junto(ruta_config())

@@ -271,6 +271,19 @@ El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas
 </details>
 
 <details>
+<summary><b>Una sociedad cambió de NIF (por ejemplo, de S.L. a S.A.)</b></summary>
+
+La AEAT da los libros antiguos al NIF de hoy, pero cada factura conserva el NIF de entonces. Hasta que Control SII sabe cuál era, rechaza esos meses: el registro dice «registros de otro titular». Añade el NIF anterior en `%APPDATA%\ControlSII\config.json`, con el de hoy delante:
+
+```json
+"nif_anteriores": {"A00000001": ["B00000001"]}
+```
+
+En la siguiente descarga entran esos meses, guardados con el NIF de hoy, y el cruce intragrupo cuenta como de esa sociedad lo que las demás registraron con el NIF anterior. Basta con el certificado de hoy.
+
+</details>
+
+<details>
 <summary><b>Un Excel no se ha actualizado</b></summary>
 
 Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.

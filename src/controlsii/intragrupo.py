@@ -177,7 +177,8 @@ def calcular(cfg, op, al_paso=None):
     if al_paso:
         al_paso('Leyendo las facturas entre sociedades del grupo…')
     from controlsii import indice
-    leidas = indice.entre_sociedades(dir_cons, grupo)  # del índice local: solo las de entre sociedades del grupo
+    # del índice local: solo las de entre sociedades del grupo, con el NIF anterior de las que lo cambiaron como el de hoy
+    leidas = indice.entre_sociedades(dir_cons, grupo, C.nif_anteriores(cfg))
     (emitidas, an_e), (recibidas, an_r) = leidas['E'], leidas['R']
     pares = [p for p in cruzar(emitidas, recibidas) if _en_rango(p, op['desde'], op['hasta'])]
     cuenta = Counter(p[0] for p in pares)

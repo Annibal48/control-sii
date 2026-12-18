@@ -334,10 +334,15 @@ def filas_estadisticas(dir_cons, desde, hasta, nif=None):
     return _Lectura(_consulta(dir_cons), where, args)
 
 
-def entre_sociedades(dir_cons, grupo):
+def entre_sociedades(dir_cons, grupo, anteriores=None):
     """Las facturas emitidas y recibidas entre sociedades del grupo, con lo que necesita el cruce intragrupo, y cuántas
-    de ellas están anuladas (que no se cruzan). Devuelve {'E': (facturas, anuladas), 'R': (...)}."""
-    grupo = sorted({g.upper() for g in grupo})
+    de ellas están anuladas (que no se cruzan). Devuelve {'E': (facturas, anuladas), 'R': (...)}.
+    anteriores: {NIF anterior: NIF actual} de las sociedades del grupo que cambiaron de NIF (config.nif_anteriores). Lo
+    que lleva el NIF anterior, como titular o como contraparte, cuenta como de la sociedad con su NIF de hoy."""
+    actuales = {g.upper() for g in grupo}
+    anteriores = {k.upper(): v.upper() for k, v in (anteriores or {}).items() if v.upper() in actuales}
+    hoy = lambda n: anteriores.get(n, n)  # noqa: E731
+    grupo = sorted(actuales | set(anteriores))
     marcas = ', '.join('?' * len(grupo))
     db = _consulta(dir_cons)
     out = {}
@@ -349,6 +354,9 @@ def entre_sociedades(dir_cons, grupo):
                     'marca_isp, tipo, anulada FROM facturas NOT INDEXED WHERE libro = ? AND UPPER(nif_soc) IN (%s) AND '
                     'UPPER(nif) IN (%s) AND UPPER(nif_soc) <> UPPER(nif) ORDER BY rowid' % (marcas, marcas),
                     [lib] + grupo + grupo):  # mira todas las facturas: de un tirón, sin pasar por ningún índice
+                tit, otra = hoy(tit), hoy(otra)
+                if tit == otra:  # entre el NIF anterior y el de hoy de una misma sociedad: no es intragrupo
+                    continue
                 if anulada:
                     anuladas += 1
                     continue
