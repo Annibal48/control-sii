@@ -1,6 +1,6 @@
 [project]
 name = "control-sii"
-version = "0.2.30"
+version = "0.2.31"
 description = "Descarga de la AEAT los libros registro del SII de tus sociedades y los compara con tu contabilidad."
 readme = "README.md"
 license = { text = "MIT" }
