@@ -648,6 +648,26 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
     assert arranques == [{'private_mode': True, 'icon': V.ICONO}] and os.path.isfile(V.ICONO)
 
 
+def test_si_la_ventana_no_llega_a_verse_se_cierra_el_proceso(monkeypatch):
+    """WebView2 puede quedarse colgado al arrancar: el proceso no se queda invisible (y frenando las actualizaciones)."""
+    import io
+    import sys
+    import threading
+    import types
+    import controlsii.ventana as V
+    salidas = []
+    monkeypatch.setattr(sys, 'stderr', io.StringIO())
+    nunca = types.SimpleNamespace(events=types.SimpleNamespace(shown=threading.Event()))
+    V._vigilar(nunca, espera=0.05, salir=salidas.append).join(5)
+    assert salidas == [3] and 'no ha llegado a abrirse en 0 s' in sys.stderr.getvalue()
+    vista = threading.Event()
+    vista.set()  # se ha visto a tiempo: no hace nada
+    V._vigilar(types.SimpleNamespace(events=types.SimpleNamespace(shown=vista)), espera=0.05, salir=salidas.append).join(5)
+    assert salidas == [3]
+    assert V._vigilar(types.SimpleNamespace(events=types.SimpleNamespace())) is None  # sin ese aviso, no vigila
+    assert V.ESPERA_VENTANA == 120
+
+
 def test_actualizar_desde_la_ventana(monkeypatch):
     from controlsii import actualizar as ACT
     a = _api()

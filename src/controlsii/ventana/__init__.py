@@ -5,6 +5,8 @@ directo «Control SII» (el lanzador control-sii-ventana, sin consola) o con «c
 """
 import os
 import sys
+import threading
+from datetime import datetime
 from pathlib import Path
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
@@ -14,6 +16,7 @@ ICONO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icono.ico')  #
 # ventana con su acceso directo (al anclarla, se ancla el acceso directo).
 ID_APLICACION = 'ControlSII.App'
 MAX_REGISTRO = 1_000_000  # bytes del registro de la ventana antes de empezarlo de nuevo
+ESPERA_VENTANA = 120  # segundos que se espera a que la ventana llegue a verse (ver _vigilar)
 
 
 def _sin_consola():
@@ -42,6 +45,31 @@ def _identidad():
         pass
 
 
+def _vigilar(ventana, espera=ESPERA_VENTANA, salir=os._exit):
+    """Si la ventana no llega a verse, que el proceso no se quede invisible gastando procesador (y frenando la próxima
+    actualización, que espera a que se cierre): deja una nota en ventana.log y termina. Pasa si el navegador de
+    Windows (WebView2) se queda colgado al arrancar, por ejemplo mientras Windows instala algo; basta con volver a
+    abrir Control SII. Devuelve el hilo que vigila, o None si la ventana no avisa de cuándo se ve."""
+    mostrada = getattr(getattr(ventana, 'events', None), 'shown', None)
+    if mostrada is None:
+        return None
+
+    def vigilar():
+        if mostrada.wait(espera):
+            return
+        try:
+            sys.stderr.write('%s La ventana no ha llegado a abrirse en %d s (el navegador de Windows, WebView2, no ha '
+                             'respondido): se cierra Control SII para que no se quede en segundo plano.\n'
+                             % (datetime.now().strftime('%d/%m/%Y %H:%M:%S'), espera))
+            sys.stderr.flush()
+        except Exception:  # noqa: BLE001 (sin registro, se cierra igual)
+            pass
+        salir(3)
+    hilo = threading.Thread(target=vigilar, name='vigilante-ventana', daemon=True)
+    hilo.start()
+    return hilo
+
+
 def ejecutar():
     _sin_consola()
     try:
@@ -60,5 +88,6 @@ def ejecutar():
     api._ventana = ventana
     ventana.events.closing += api._cerrando
     ventana.events.closing += G.al_cerrar(ventana)
+    _vigilar(ventana)
     webview.start(private_mode=True, icon=ICONO)
     return 0

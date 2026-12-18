@@ -220,9 +220,60 @@ function Invoke-Uv([string]$uv, [string[]]$a) {
   } finally { $ps.Dispose() }
 }
 
+function Get-ProcesosControlSII([string]$carpeta, [string[]]$lanzadores, [int]$quien) {
+  # Los Id de los procesos de Control SII, que impiden actualizarlo: el que ha pedido la actualizacion, los de su
+  # carpeta, sus lanzadores, el Python que ejecuta un lanzador (esta en otra carpeta, pero lleva el lanzador en su
+  # linea de ordenes) y todo lo que han abierto ellos (WebView2...). Nunca este instalador ni quien lo ha lanzado.
+  $todos = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+  $porId = @{}
+  foreach ($p in $todos) { $porId[[int]$p.ProcessId] = $p }
+  $fuera = New-Object 'System.Collections.Generic.HashSet[int]'
+  $i = [int]$PID
+  while ($i -and $porId.ContainsKey($i) -and $fuera.Add($i)) { $i = [int]$porId[$i].ParentProcessId }
+  $ids = New-Object 'System.Collections.Generic.HashSet[int]'
+  foreach ($p in $todos) {
+    $id = [int]$p.ProcessId
+    if ($fuera.Contains($id)) { continue }
+    $r = [string]$p.ExecutablePath
+    $l = [string]$p.CommandLine
+    $es = (($quien -and $id -eq $quien -and $p.Name -match '^(pythonw?|control-sii)') -or
+           ($r -and $carpeta -and $r.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) -or
+           ($r -and $lanzadores -contains $r))
+    if (-not $es -and $l) {
+      foreach ($x in $lanzadores) { if ($x -and $l.IndexOf($x, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $es = $true; break } }
+    }
+    if ($es) { [void]$ids.Add($id) }
+  }
+  do {  # y sus hijos, nietos...: los que no son mas antiguos que su padre (Windows reutiliza los Id)
+    $mas = $false
+    foreach ($p in $todos) {
+      $id = [int]$p.ProcessId
+      $padre = [int]$p.ParentProcessId
+      if ($ids.Contains($id) -or $fuera.Contains($id) -or -not $ids.Contains($padre)) { continue }
+      if ($p.CreationDate -ge $porId[$padre].CreationDate) { [void]$ids.Add($id); $mas = $true }
+    }
+  } while ($mas)
+  return @($ids)
+}
+
+function Test-ConVentana([int[]]$ids) {
+  # Si alguno de esos procesos tiene una ventana a la vista (Control SII abierto de verdad)
+  foreach ($id in $ids) {
+    $g = Get-Process -Id $id -ErrorAction SilentlyContinue
+    if ($g -and $g.MainWindowHandle -ne [IntPtr]::Zero) { return $true }
+  }
+  return $false
+}
+
+function Stop-ProcesosControlSII([int[]]$ids) {
+  Add-Registro ('Cerrado Control SII, que se habia quedado abierto sin ventana (procesos ' + ($ids -join ', ') + ')')
+  foreach ($id in $ids) { try { Stop-Process -Id $id -Force -ErrorAction Stop } catch { } }
+}
+
 function Wait-Cerrado([string]$uv) {
-  # Al actualizar desde el programa: uv no puede sustituirlo mientras siga abierto. Cuenta como abierto el programa que
-  # ha pedido la actualizacion y cualquier proceso de la carpeta de Control SII o de sus lanzadores.
+  # Al actualizar desde el programa: uv no puede sustituirlo mientras siga abierto (ver Get-ProcesosControlSII). Si
+  # tarda y ninguno tiene ventana (se ha quedado colgado, por ejemplo al arrancar el navegador de Windows), la ventana
+  # de progreso ofrece cerrarlo con un boton.
   $carpeta = $null
   $lanzadores = @()
   try { $carpeta = (Join-Path ((& $uv tool dir) -join '') 'control-sii') + '\' } catch { }
@@ -234,24 +285,29 @@ function Wait-Cerrado([string]$uv) {
   [void][int]::TryParse([string]$env:CONTROLSII_DESDE_PROGRAMA, [ref]$quien)
   $inicio = Get-Date
   $avisado = $false
+  $colgado = $false
   while ($true) {
-    $abierto = $false
-    foreach ($p in Get-Process) {
-      if ($p.Id -eq $PID) { continue }
-      if ($quien -and $p.Id -eq $quien -and $p.ProcessName -match '^(pythonw?|control-sii)') { $abierto = $true; break }
-      try { $r = $p.Path } catch { $r = $null }
-      if ($r -and (($carpeta -and $r.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) -or $lanzadores -contains $r)) { $abierto = $true; break }
+    $ids = @(Get-ProcesosControlSII $carpeta $lanzadores $quien)
+    if ($ids.Count -eq 0) { break }
+    if ($script:Ventana -and $script:Ventana.CerrarPedido) {
+      $script:Ventana.CerrarPedido = $false
+      Stop-ProcesosControlSII $ids
+      Wait-UnRato 1000
+      continue
     }
-    if (-not $abierto) { break }
     $seg = ((Get-Date) - $inicio).TotalSeconds
     if (-not $avisado -and $seg -gt 8) {
       $avisado = $true
-      if ($script:Ventana) { Show-Espera }
+      if ($script:Ventana) { Show-Espera $false }
       else { Write-Nota 'Esperando a que se cierre Control SII (si lo tienes abierto en otra ventana, cierralo)...' }
+    }
+    if ($script:Ventana -and $avisado -and $seg -gt 15) {
+      $sinVentana = -not (Test-ConVentana $ids)
+      if ($sinVentana -ne $colgado) { $colgado = $sinVentana; Show-Espera $colgado }
     }
     if ($script:Ventana -and $script:Ventana.Cancelado) { return }
     if (-not $script:Ventana -and $seg -gt 60) { return }  # en la consola se intenta igualmente: uv dira si no puede
-    Wait-UnRato 400
+    Wait-UnRato 700
   }
   if ($avisado -and $script:Ventana) { Hide-Espera }
 }
@@ -299,7 +355,8 @@ function New-VentanaProgreso([string]$desde, [string]$hasta, [string]$uv) {
   } catch { }
   [Windows.Forms.Application]::EnableVisualStyles()
   $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
-  $script:Ventana = @{ K = $g.DpiX / 96.0; Cancelado = $false; Ocupado = $false; Terminado = $false; Paso = 0; Pasos = @() }
+  $script:Ventana = @{ K = $g.DpiX / 96.0; Cancelado = $false; Ocupado = $false; Terminado = $false; Paso = 0; Pasos = @()
+                       Esperando = $false; CerrarPedido = $false }
   $g.Dispose()
   $v = $script:Ventana
   $f = New-Object Windows.Forms.Form
@@ -374,6 +431,7 @@ function New-VentanaProgreso([string]$desde, [string]$hasta, [string]$uv) {
   $v.Secundario = New-Boton $f $false
   $v.Principal.Add_Click({
     $w = $script:Ventana
+    if ($w.Esperando) { $w.CerrarPedido = $true; return }  # ~<Cerrar Control SII~>: lo hace Wait-Cerrado
     if ($w.Abrir) { try { Start-Process -FilePath $w.Abrir -WorkingDirectory $env:USERPROFILE } catch { } }
     $w.Form.Close()
   })
@@ -447,15 +505,23 @@ function Set-Botones([string]$principal, [string]$secundario, [int]$arriba) {
   if ($secundario) { $v.Form.CancelButton = $v.Secundario }
 }
 
-function Show-Espera {
+function Show-Espera([bool]$colgado) {
+  # Esperando a que se cierre Control SII: si sigue abierto sin ventana (colgado), con el boton para cerrarlo
   $v = $script:Ventana
+  $v.Esperando = $true
   $v.Nota.ForeColor = Get-Color '#8A5300'
-  $v.Nota.Text = Get-Texto 'Si tienes Control SII abierto en otra ventana, ci~erralo para seguir.'
-  Set-Botones '' 'Cancelar' 240
+  if ($colgado) {
+    $v.Nota.Text = Get-Texto 'Control SII se ha quedado abierto sin ventana. Pulsa ~<Cerrar Control SII~> para seguir.'
+    Set-Botones 'Cerrar Control SII' 'Cancelar' 240
+  } else {
+    $v.Nota.Text = Get-Texto 'Si tienes Control SII abierto en otra ventana, ci~erralo para seguir.'
+    Set-Botones '' 'Cancelar' 240
+  }
 }
 
 function Hide-Espera {
   $v = $script:Ventana
+  $v.Esperando = $false
   $v.Nota.ForeColor = Get-Color '#6B7485'
   $v.Nota.Text = $v.NotaNormal
   Set-Botones '' '' 0

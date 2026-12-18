@@ -278,6 +278,13 @@ Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
 </details>
 
 <details>
+<summary><b>La actualización se queda en «Cerrar la versión abierta»</b></summary>
+
+Espera a que Control SII se cierre, y a veces queda uno abierto sin ventana: por ejemplo, si el navegador de Windows (WebView2) se quedó colgado al abrirlo mientras Windows instalaba otra cosa. Desde la versión 0.2.32, a los pocos segundos sale el botón **Cerrar Control SII**, y la ventana que no llega a abrirse se cierra sola a los dos minutos. Con una versión anterior, cierra `pythonw.exe` en el Administrador de tareas: la actualización sigue sola.
+
+</details>
+
+<details>
 <summary><b>No reconoce mi libro de IVA</b></summary>
 
 Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
@@ -324,7 +331,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
   - Los Excel (`SII_Consolidado.xlsx` y «Exportar a Excel») se escriben fila a fila (openpyxl en modo `write_only`), leyendo los CSV en flujo: la memoria no crece con las facturas. Una hoja que no cabe en Excel (más de 1.048.576 filas) se sustituye por un aviso que remite a su CSV.
   - La descarga deja preparadas las filas de cada sociedad y reescribe los cuatro CSV del consolidado una sola vez al final, en una pasada, en lugar de una vez por sociedad.
 - **Modo equipo**: `src/controlsii/equipo.py`. El ordenador que descarga publica en `<carpeta de datos>\.control-sii` quién descarga, su descarga automática, la caducidad de sus certificados y el resumen de la última descarga y de la última comparación, sin rutas de su ordenador. Los de consulta leen de ahí y sacan las sociedades del `SII_Sociedades.csv` de la carpeta. Solo descarga, compara y programa el ordenador que figura en `equipo.json`; mientras descarga, un candado (`descarga_en_curso.json`, renovado cada minuto y caducado a los 15 sin renovar) se lo dice a los demás. Todo lo que se escribe en la carpeta pasa por un temporal `~$…`, que OneDrive no sincroniza, y se sustituye de una vez.
-- **Actualizaciones**: al abrir el menú se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes). Cada versión publica el instalador dos veces, con los mismos bytes: `instalar.ps1`, el de la instalación, y `actualizar.ps1`, el que baja la actualización. Así el contador de descargas de GitHub separa las instalaciones nuevas de las actualizaciones, sin que el programa envíe nada.
+- **Actualizaciones**: al abrir el menú se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes). Cuenta como abierto todo lo de Control SII: los lanzadores, lo que hay en su carpeta, el Python que ejecuta un lanzador y lo que han abierto ellos. Si a los 15 s sigue abierto y nada de eso tiene ventana, ofrece el botón «Cerrar Control SII». Además, la ventana que no llega a verse en dos minutos (WebView2 colgado al arrancar) cierra su proceso y lo anota en `ventana.log`. Cada versión publica el instalador dos veces, con los mismos bytes: `instalar.ps1`, el de la instalación, y `actualizar.ps1`, el que baja la actualización. Así el contador de descargas de GitHub separa las instalaciones nuevas de las actualizaciones, sin que el programa envíe nada.
 
 ### Seguridad
 
