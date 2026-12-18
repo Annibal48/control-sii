@@ -16,7 +16,12 @@ REPO_ID = 1499190054
 API = 'https://api.github.com/repositories/%d/releases/latest' % REPO_ID
 INSTALADOR = 'https://github.com/%s/releases/latest/download/instalar.ps1' % REPO
 _VERSION = r'\d+\.\d+\.\d+'
-_URL_INSTALADOR = r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/v(%s)/instalar\.ps1' % _VERSION
+# Cada versión publica el instalador dos veces, con los mismos bytes: instalar.ps1, el del enlace del README, y
+# actualizar.ps1, el que baja la actualización desde el programa. Así GitHub cuenta aparte las instalaciones nuevas y
+# las actualizaciones, sin que el programa envíe nada. Las versiones anteriores a la 0.2.25 solo traen instalar.ps1.
+FICHEROS = ('actualizar.ps1', 'instalar.ps1')  # por orden de preferencia
+_URL_INSTALADOR = (r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/v(%s)/(?:actualizar|instalar)\.ps1'
+                   % _VERSION)
 
 
 def _tupla(v):
@@ -24,18 +29,20 @@ def _tupla(v):
 
 
 def _instalador(d, version):
-    """Dirección del instalar.ps1 de esa versión tal como la da GitHub (con el nombre actual de la cuenta), o None."""
+    """Dirección del instalador de esa versión tal como la da GitHub (con el nombre actual de la cuenta), o None: su
+    actualizar.ps1 o, si no lo trae, su instalar.ps1."""
+    urls = {}
     for a in d.get('assets') or []:
-        url = str(a.get('browser_download_url') or '')
+        url, nombre = str(a.get('browser_download_url') or ''), a.get('name')
         m = re.fullmatch(_URL_INSTALADOR, url)
-        if a.get('name') == 'instalar.ps1' and m and m.group(1) == version:
-            return url
-    return None
+        if nombre in FICHEROS and m and m.group(1) == version and url.endswith('/' + nombre):
+            urls[nombre] = url
+    return next((urls[f] for f in FICHEROS if f in urls), None)
 
 
 def ultima(timeout=2.0):
     """(versión, notas, instalador) de la última release publicada, o None si no se puede saber (sin internet, etc.).
-    instalador es la dirección de su instalar.ps1, o None si la release no lo trae."""
+    instalador es la dirección de su actualizar.ps1 (o de su instalar.ps1), o None si la release no trae ninguno."""
     if os.environ.get('CONTROLSII_SIN_ACTUALIZAR'):
         return None
     try:

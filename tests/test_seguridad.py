@@ -323,6 +323,23 @@ def test_version_de_github_con_nombre_raro(monkeypatch):
         assert A.ultima() == ('9.9.9', '- [/] nota', esperado)
 
 
+def test_la_actualizacion_baja_actualizar_ps1(monkeypatch):
+    """Cada versión publica el instalador también como actualizar.ps1: la actualización baja ese, y GitHub cuenta aparte
+    las instalaciones (instalar.ps1, el enlace del README) y las actualizaciones. Sin que el programa envíe nada."""
+    base = 'https://github.com/otra-cuenta/control-sii/releases/download/v9.9.9/'
+    inst = {'name': 'instalar.ps1', 'browser_download_url': base + 'instalar.ps1'}
+    act = {'name': 'actualizar.ps1', 'browser_download_url': base + 'actualizar.ps1'}
+    assert A._instalador({'assets': [inst, act]}, '9.9.9') == base + 'actualizar.ps1'
+    assert A._instalador({'assets': [inst]}, '9.9.9') == base + 'instalar.ps1'  # las versiones de antes solo traen este
+    otra = dict(act, browser_download_url=base.replace('9.9.9', '9.9.8') + 'actualizar.ps1')
+    assert A._instalador({'assets': [inst, otra]}, '9.9.9') == base + 'instalar.ps1'  # el de otra versión no vale
+    assert A._instalador({'assets': [dict(act, browser_download_url=base + 'instalar.ps1')]}, '9.9.9') is None
+    lanzado = []
+    monkeypatch.setattr(A.subprocess, 'Popen', lambda args, **k: lanzado.append(args))
+    A.instalar('9.9.9', base + 'actualizar.ps1')
+    assert 'irm %sactualizar.ps1 | iex' % base in lanzado[-1][-1]
+
+
 # ------------------------------------------------------------------ texto con corchetes
 def test_corchetes_en_los_datos_no_paran_el_programa():
     with ui.capturar(100) as buf:
