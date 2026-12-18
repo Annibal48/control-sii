@@ -191,8 +191,10 @@ def test_unirse_desde_la_ventana_y_desde_la_consola(tmp_path, monkeypatch, tarea
 
 # ------------------------------------------------------------------ fase 2: un solo ordenador descarga, con candado
 def _sincronizar(origen, destino):
-    """Lo que hace OneDrive: lo publicado en una copia de la carpeta aparece en la otra."""
-    shutil.copytree(os.path.join(origen, E.CARPETA), os.path.join(destino, E.CARPETA), dirs_exist_ok=True)
+    """Lo que hace OneDrive: lo publicado en una copia de la carpeta aparece en la otra. Los temporales «~$…» no se
+    sincronizan; además, el latido del candado los crea y los quita mientras se copia (una prueba que fallaba a veces)."""
+    shutil.copytree(os.path.join(origen, E.CARPETA), os.path.join(destino, E.CARPETA), dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('~$*'))
 
 
 def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
