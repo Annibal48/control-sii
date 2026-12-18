@@ -330,6 +330,100 @@ def _dentro(ruta, carpetas):
     return any(c and r.startswith(os.path.normcase(os.path.realpath(c)) + os.sep) for c in carpetas)
 
 
+# ------------------------------------------------------------------ la descarga, contada para la ventana
+TITULO = 'Control SII'  # el de la ventana (__init__.py); durante la descarga dice por dónde va
+LIBROS = {'E': 'Emitidas', 'R': 'Recibidas'}
+PESO_GUARDAR = 6  # guardar una sociedad (sus ficheros y su Excel) cuenta como seis consultas a la AEAT
+
+
+def _mayuscula(texto):
+    return texto[:1].upper() + texto[1:]
+
+
+class Avance:
+    """Lo que la ventana enseña de una descarga en marcha, a partir de los eventos del motor (descargar.ps1 -Eventos).
+    A cada evento le añade lo que hace ahora la sociedad en curso ('ahora'), la parte hecha del total ('avance': de 0
+    a 1 y nunca hacia atrás; None mientras no se puede medir) y el título de la ventana ('titulo').
+
+    Dentro de cada sociedad cuenta consultas a la AEAT: la del censo, una por cada mes de facturas de proveedores y
+    otra por cada periodo de los libros; guardar cuenta como PESO_GUARDAR. Los meses de proveedores llegan con el
+    primer paso; hasta entonces valen los de la configuración, como en el motor."""
+
+    def __init__(self, meses_proveedores=12):
+        self.meses_proveedores = meses_proveedores
+        self.n = self.i = self.hechas = 0
+        self.prov = self.libros = self.hecho = 0  # de la sociedad en curso
+        self.con_prov = False  # ha llegado algún paso de proveedores de la sociedad en curso
+        self.en_sociedad = False
+        self.medible = False  # antes de la primera sociedad (y con el Excel consolidado) no hay nada que medir
+        self.avance = 0.0
+        self.titulo = 'Preparando la descarga · ' + TITULO
+
+    def _parte(self):
+        """Lo hecho de la sociedad en curso, de 0 a 1."""
+        if not self.en_sociedad:
+            return 0.0
+        return min(self.hecho / (1 + self.prov + self.libros + PESO_GUARDAR), 1.0)
+
+    def evento(self, e):
+        """Una copia del evento con 'avance', 'titulo' y, si cambia lo que se está haciendo, 'ahora' o 'texto'."""
+        e = dict(e)
+        try:
+            ahora = self._contar(e)
+        except (TypeError, ValueError):  # un evento que no sabe contar llega tal cual: la descarga sigue
+            ahora = None
+        if self.n:
+            self.avance = max(self.avance, min((self.hechas + self._parte()) / self.n, 1.0))
+        e['avance'] = round(self.avance, 4) if self.medible else None
+        e['titulo'] = self.titulo
+        if ahora:
+            e['ahora'] = ahora
+        return e
+
+    def _contar(self, e):
+        """Apunta el evento y devuelve lo que hace ahora la sociedad en curso (o None si no cambia)."""
+        from controlsii import descarga as D
+        t, fase = e.get('tipo'), e.get('fase')
+        ahora = None
+        if t == 'inicio':
+            self.n = int(e.get('sociedades') or 0)
+        elif t == 'espera':
+            e['texto'] = D.texto_espera(e, marcado=False)
+            self.titulo = 'Esperando los certificados · ' + TITULO
+        elif t == 'sociedad':
+            self.i, self.n = int(e.get('i') or self.i + 1), int(e.get('n') or self.n)
+            self.prov, self.libros, self.hecho = self.meses_proveedores, int(e.get('periodos') or 0), 0
+            self.con_prov, self.en_sociedad, self.medible = False, True, True
+            ahora = 'Empezando'
+            self.titulo = 'Descargando %d de %d · %s' % (self.i, self.n, TITULO)
+        elif t == 'fase':
+            if fase == 'censo':
+                self.hecho = 0
+            elif fase == 'guardando':
+                self.hecho = 1 + self.prov + self.libros
+            ahora = _mayuscula(D.FASES.get(fase, str(fase or '')))
+        elif t == 'paso':
+            hecho, total = int(e.get('hecho') or 0), int(e.get('total') or 0)
+            if fase == 'proveedores':
+                self.prov, self.con_prov, self.hecho = total, True, 1 + hecho
+                que = 'Facturas de proveedores'
+            else:
+                if not self.con_prov:
+                    self.prov = 0  # se salta los proveedores (la AEAT dice que no está en el censo)
+                self.libros = total or self.libros
+                self.hecho = 1 + self.prov + hecho
+                que = LIBROS.get(e.get('libro'), 'Libros')
+            cuenta = '%d de %d' % (hecho + 1, total) if total else ''  # el motor avisa antes de pedir cada uno
+            ahora = ' · '.join(x for x in (que, str(e.get('periodo') or ''), cuenta) if x)
+        elif t == 'fin_sociedad':
+            self.hechas += 1
+            self.en_sociedad, self.hecho = False, 0
+        elif t == 'consolidado':
+            self.medible = False
+            self.titulo = 'Creando el Excel consolidado · ' + TITULO
+        return ahora
+
+
 # ------------------------------------------------------------------ la API
 class Api:
     """Métodos que la ventana llama. pywebview publica los que no empiezan por «_»."""
@@ -340,11 +434,23 @@ class Api:
         self._puente = None
         self._descargando = False
         self._nueva = None  # versión nueva encontrada en GitHub (para actualizar)
+        self._titulo = TITULO
 
     # ---- avisos a la ventana
     def _js(self, funcion, datos):
         if self._ventana is not None and not self._cerrada:
             self._ventana.evaluate_js('%s(%s)' % (funcion, json.dumps(datos, default=str, ensure_ascii=False)))
+
+    def _poner_titulo(self, titulo):
+        """El título de la ventana, que también se ve en la barra de tareas: con la ventana detrás de otra o
+        minimizada, dice por dónde va la descarga."""
+        if not titulo or titulo == self._titulo or self._ventana is None or self._cerrada:
+            return
+        self._titulo = titulo
+        try:
+            self._ventana.set_title(titulo)
+        except Exception:  # noqa: BLE001  (la ventana cerrándose: el título ya da igual)
+            pass
 
     def _cerrando(self):
         """Al cerrar la ventana. Con una descarga en marcha no se cierra (devolver False lo impide)."""
@@ -415,7 +521,9 @@ class Api:
         from controlsii import extraer as X
         from controlsii import programar as P
         cfg = C.cargar()
-        datos = {'version': __version__, 'configurado': cfg is not None, 'descargando': self._descargando}
+        # la descarga de esta ventana; la de otro ordenador (o la automática de este) va más abajo, con el candado
+        datos = {'version': __version__, 'configurado': cfg is not None,
+                 'descargando': {'ventana': True} if self._descargando else False}
         if cfg is None:
             return datos
         try:
@@ -496,14 +604,28 @@ class Api:
     def _descarga(self, cfg):
         from controlsii import descarga as D
         otras, res = [], None
+        try:  # como el motor: 12 meses de proveedores si la configuración no dice otra cosa
+            meses = int(cfg.get('meses_proveedores'))
+        except (TypeError, ValueError):
+            meses = 12
+        avance = Avance(meses)
+
+        def al_evento(e):
+            try:
+                e = avance.evento(e)
+            except Exception:  # noqa: BLE001  (un evento raro no para la descarga: llega tal cual)
+                pass
+            self._js('cs.evento', e)
+            self._poner_titulo(e.get('titulo'))
         try:
+            self._poner_titulo(avance.titulo)
             args, env, revisar, profunda = D.preparar(cfg)
             if profunda:
                 self._js('cs.evento', {'tipo': 'nota', 'texto': 'Primera descarga del mes: también se repasan los '
                                                                 '%d últimos meses cerrados' % revisar})
             from controlsii import equipo as E
             with E.descargando(cfg):  # el candado de la carpeta, para el resto del equipo
-                _, otras = D.lanzar(args, env, lambda e: self._js('cs.evento', e))
+                _, otras = D.lanzar(args, env, al_evento)
                 res = D.cerrar(cfg, profunda)
         except Exception as e:  # noqa: BLE001
             from controlsii import problema
@@ -519,6 +641,7 @@ class Api:
         except Exception as e:  # noqa: BLE001
             html = '<b>No se ha podido enseñar el resultado: %s</b>' % e
         self._descargando = False
+        self._poner_titulo(TITULO)
         ok = res is not None and not res.get('error_general')
         self._js('cs.evento', {'tipo': 'fin_descarga', 'ok': ok, 'html': html})
 

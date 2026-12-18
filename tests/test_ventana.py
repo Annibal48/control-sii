@@ -19,9 +19,13 @@ from sii_comun import escribir_csv
 class VentanaFalsa:
     def __init__(self):
         self.js = []
+        self.titulos = []
 
     def evaluate_js(self, s):
         self.js.append(s)
+
+    def set_title(self, titulo):
+        self.titulos.append(titulo)
 
     def mensajes(self, funcion):
         out = []
@@ -169,11 +173,63 @@ def test_descarga_avisa_de_cada_paso_y_no_deja_cerrar(tmp_path, monkeypatch):
     _esperar(lambda: any(e['tipo'] == 'sociedad' for e in a._ventana.mensajes('cs.evento')))
     assert a.descargar()['ok'] is False and a.flujo('programar')['ok'] is False
     assert a._cerrando() is False and a._ventana.mensajes('cs.aviso')  # con la descarga en marcha no se cierra
+    _esperar(lambda: a._ventana.titulos[-1:] == ['Descargando 1 de 1 · Control SII'])  # también en la barra de tareas
+    assert a.inicio()['descargando'] == {'ventana': True}  # el Inicio sabe que descarga esta ventana
     seguir.append(1)
     fin = _esperar(lambda: [e for e in a._ventana.mensajes('cs.evento') if e['tipo'] == 'fin_descarga'])[0]
     assert fin['ok'] and 'Resumen de prueba' in fin['html']
-    assert [e['tipo'] for e in a._ventana.mensajes('cs.evento')] == ['inicio', 'sociedad', 'fin_sociedad', 'fin_descarga']
+    eventos = a._ventana.mensajes('cs.evento')
+    assert [e['tipo'] for e in eventos] == ['inicio', 'sociedad', 'fin_sociedad', 'fin_descarga']
+    assert eventos[1]['ahora'] == 'Empezando' and eventos[2]['avance'] == 1.0  # contados por api.Avance
+    assert a._ventana.titulos == ['Preparando la descarga · Control SII', 'Descargando 1 de 1 · Control SII', 'Control SII']
     assert a._cerrando() is True and a._cerrada
+
+
+def test_la_descarga_contada_para_la_ventana():
+    """Lo que la ventana enseña de cada evento del motor: qué hace ahora la sociedad, cuánto va del total (sin volver
+    nunca atrás) y el título de la ventana."""
+    av = A.Avance(12)
+    vistos = []
+
+    def ev(**e):
+        r = av.evento(e)
+        if r['avance'] is not None:
+            vistos.append(r['avance'])
+        return r
+    e = ev(tipo='inicio', sociedades=2)
+    assert e['avance'] is None and e['titulo'] == 'Preparando la descarga · Control SII'
+    e = ev(tipo='espera', minutos=10, hasta='09:40')  # sin certificados en Windows: texto llano, sin marcas de Rich
+    assert e['texto'] == ('No hay ningún certificado en Windows (¿gestor de certificados cerrado?). '
+                          'Vuelvo a mirar cada 10 min, hasta las 09:40.')
+    assert e['avance'] is None and e['titulo'] == 'Esperando los certificados · Control SII'
+    e = ev(tipo='sociedad', i=1, n=2, nif='B00000001', nombre='EMPRESA UNO, S.L.', periodos=4)
+    assert (e['ahora'], e['avance'], e['titulo']) == ('Empezando', 0.0, 'Descargando 1 de 2 · Control SII')
+    assert ev(tipo='fase', fase='censo')['ahora'] == 'Comprobando que está en el SII'
+    e = ev(tipo='paso', fase='proveedores', hecho=0, total=12, periodo='2026/01')
+    assert e['ahora'] == 'Facturas de proveedores · 2026/01 · 1 de 12'  # el motor avisa antes de pedir cada mes
+    for j in range(1, 12):
+        ev(tipo='paso', fase='proveedores', hecho=j, total=12, periodo='2026/%02d' % (j + 1))
+    e = ev(tipo='paso', fase='libros', hecho=1, total=4, periodo='2026/11', libro='R')
+    assert e['ahora'] == 'Recibidas · 2026/11 · 2 de 4'
+    assert e['avance'] == round(14 / 23 / 2, 4)  # censo, 12 meses y un libro, de 1 + 12 + 4 + 6 (guardar); y son dos
+    assert ev(tipo='paso', fase='libros', hecho=2, total=4, periodo='2026/10', libro='E')['ahora'] == 'Emitidas · 2026/10 · 3 de 4'
+    assert ev(tipo='fase', fase='guardando')['ahora'] == 'Guardando los ficheros'
+    assert ev(tipo='fin_sociedad', nif='B00000001', estado='OK', registros=5)['avance'] == 0.5
+    # la segunda no está en el censo pero tiene meses descargados: el motor se salta los proveedores
+    ev(tipo='sociedad', i=2, n=2, nif='B00000002', nombre='EMPRESA DOS, S.L.', periodos=2)
+    ev(tipo='fase', fase='censo')
+    e = ev(tipo='paso', fase='libros', hecho=0, total=2, periodo='2026/11', libro='E')
+    assert e['avance'] == round((1 + 1 / 9) / 2, 4) and e['titulo'] == 'Descargando 2 de 2 · Control SII'
+    ev(tipo='fin_sociedad', nif='B00000002', estado='CON ERRORES', registros=1)
+    assert vistos == sorted(vistos) and vistos[-1] == 1.0  # nunca hacia atrás
+    e = ev(tipo='consolidado')  # el Excel consolidado no se puede medir: la barra va y viene
+    assert e['avance'] is None and e['titulo'] == 'Creando el Excel consolidado · Control SII' and 'ahora' not in e
+    json.dumps(e)
+
+
+def test_un_evento_raro_no_para_la_descarga():
+    e = A.Avance().evento({'tipo': 'paso', 'fase': 'libros', 'hecho': 'x'})  # lo que no sabe contar, lo deja
+    assert e['tipo'] == 'paso' and e['avance'] is None and 'ahora' not in e
 
 
 def test_la_pantalla_no_mete_html_propio():

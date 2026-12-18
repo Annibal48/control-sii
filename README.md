@@ -83,7 +83,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | Pantalla | Qué hace |
 |:---|:---|
 | **Inicio** | una tira de 12 meses por sociedad con lo que ya tienes descargado, la última descarga y la descarga automática |
-| **Descargar de Hacienda** | descarga lo pendiente; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas y el tiempo |
+| **Descargar de Hacienda** | descarga lo pendiente, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
 | **Datos descargados** | las facturas del SII con filtros y buscador; «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
@@ -98,12 +98,14 @@ Al abrirse, mira si hay una versión nueva. Si la hay, la ofrece arriba y, al ac
 
 ### Descargar de Hacienda
 
-<p align="center"><img src="docs/capturas/descargar.png" alt="Descarga en marcha: cuatro sociedades terminadas y la quinta bajando las recibidas del último mes" width="100%"></p>
+<p align="center"><img src="docs/capturas/descargar.png" alt="Descarga en marcha: cuatro sociedades terminadas y la quinta bajando las recibidas del último mes cerrado; la barra va por la mitad, el reloj dice cuánto lleva y el título de la ventana, «Descargando 5 de 8»" width="100%"></p>
 
 - **La primera vez**, todos los meses desde la fecha que elijas (por defecto, julio de 2017, cuando empezó el SII). Puede tardar un rato.
 - **Después, solo lo que falta**: el mes en curso, los meses que aún no estaban cerrados y el último mes cerrado, por si hubo cambios. Un mes se da por cerrado a partir del día 16 del mes siguiente.
 - **Una vez al mes, una revisión más profunda**: se vuelven a bajar los últimos 12 meses cerrados, para detectar correcciones tardías.
 - **Facturas de proveedores**: siempre los últimos 12 meses.
+
+Mientras descarga ves por qué sociedad, qué libro y qué mes va, una barra que avanza con cada mes que llega de Hacienda y cuánto tiempo lleva. Puedes moverte por el programa: en el menú, «Descargar de Hacienda» lleva un punto y por qué sociedad va, y el título de la ventana también lo dice, así que se ve en la barra de tareas aunque la tengas minimizada. Al final, mientras junta todas las sociedades en el Excel consolidado, la barra va y viene: está trabajando aunque no pueda medir cuánto le falta.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 
@@ -298,7 +300,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 ### Desarrollo
 
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
-- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-espera`, `descarga-excel`, `descarga-fin` y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---

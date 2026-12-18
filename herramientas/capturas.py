@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(RAIZ, 'src', 'controlsii', 'motor'))
 
 from controlsii import certificados as CERT  # noqa: E402
 from controlsii import config as C  # noqa: E402
+from controlsii import descarga as D  # noqa: E402
 from controlsii import equipo as E  # noqa: E402
 from controlsii import programar as P  # noqa: E402
 from controlsii.ventana import WEB  # noqa: E402
@@ -47,9 +48,10 @@ E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
-# solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, y el
-# que descargaba antes cuando otro ha tomado el relevo
-EXTRAS = ['descargando', 'relevo']
+# solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
+# que descargaba antes cuando otro ha tomado el relevo, y la descarga esperando los certificados, creando el Excel
+# consolidado del final, terminada o vista desde el Inicio
+EXTRAS = ['descargando', 'relevo', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -342,18 +344,58 @@ def certificados():
     return out
 
 
-def eventos():
-    """Una descarga a medias: cuatro sociedades hechas y la quinta bajando las recibidas del último mes."""
-    ev = [{'tipo': 'inicio', 'sociedades': len(GRUPO)}]
-    for i, segundos, estado, registros in [(0, 41, 'OK', 74), (1, 68, 'OK', 236), (2, 73, 'OK', 251),
-                                           (7, 3, 'NO ESTA EN EL SII', '')]:
-        nom, nif, _ = GRUPO[i]
-        ev += [{'tipo': 'sociedad', 'nif': nif, 'nombre': nom}, {'pausa': segundos},
-               {'tipo': 'fin_sociedad', 'nif': nif, 'estado': estado, 'registros': registros}]
-    nom, nif, _ = GRUPO[3]
-    ev += [{'tipo': 'sociedad', 'nif': nif, 'nombre': nom}, {'pausa': 22},
-           {'tipo': 'fase', 'fase': 'Recibidas', 'periodo': '%d/%02d' % (ANIO, CERRADO.month), 'hecho': 7, 'total': 12}]
-    return ev
+def _meses_atras(k):
+    m = HOY.month - k
+    return '%d/%02d' % (HOY.year + (m - 1) // 12, (m - 1) % 12 + 1)
+
+
+def _sociedad(k, n, idx, estado='OK', segundos=0, registros=0, parar=None):
+    """Lo que manda el motor (descargar.ps1 -Eventos) de la sociedad k de n: el censo, los doce meses de facturas de
+    proveedores, los libros (el último mes cerrado y el anterior, que se repasa) y guardar. Con parar se queda en ese
+    periodo de los libros (de 0 a 3): la que se está descargando. Las pausas mueven el reloj de la captura."""
+    nom, nif, _ = GRUPO[idx]
+    previo = CERRADO - timedelta(days=1)
+    libros = [('R', previo), ('R', CERRADO), ('E', previo), ('E', CERRADO)]  # el orden del motor: recibidas primero
+    ev = [{'tipo': 'sociedad', 'i': k, 'n': n, 'nif': nif, 'nombre': nom, 'periodos': len(libros)},
+          {'tipo': 'fase', 'nif': nif, 'fase': 'censo'}]
+    if estado == 'NO ESTA EN EL SII':
+        return ev + [{'pausa': segundos}, {'tipo': 'fin_sociedad', 'nif': nif, 'estado': estado, 'registros': 0,
+                                           'errores': 0}]
+    ev += [{'tipo': 'paso', 'nif': nif, 'fase': 'proveedores', 'hecho': j, 'total': 12, 'periodo': _meses_atras(11 - j)}
+           for j in range(12)]
+    for j, (libro, mes) in enumerate(libros):
+        ev.append({'tipo': 'paso', 'nif': nif, 'fase': 'libros', 'hecho': j, 'total': len(libros),
+                   'periodo': '%d/%02d' % (mes.year, mes.month), 'libro': libro})
+        if j == parar:
+            return ev + [{'pausa': segundos}]
+    return ev + [{'tipo': 'fase', 'nif': nif, 'fase': 'guardando'}, {'pausa': segundos},
+                 {'tipo': 'fin_sociedad', 'nif': nif, 'estado': estado, 'registros': registros, 'errores': 0,
+                  'periodos': len(libros)}]
+
+
+def eventos(resumen):
+    """Descargas simuladas con los eventos que manda el motor, contados como en la ventana (api.Avance). «descargar»,
+    la del README: cuatro sociedades hechas (una fuera del SII) y la quinta bajando las recibidas del último mes
+    cerrado. Para revisar: «descarga-espera» (sin certificados en Windows), «descarga-excel» (el Excel consolidado del
+    final), «descarga-fin» (terminada, con el resumen que se le pasa) y «descarga-inicio» (la de «descargar», vista
+    desde el Inicio)."""
+    n = len(GRUPO)
+    inicio = [{'tipo': 'inicio', 'sociedades': n}]
+    hechas = (_sociedad(1, n, 0, segundos=41, registros=74) + _sociedad(2, n, 1, segundos=68, registros=236)
+              + _sociedad(3, n, 2, segundos=73, registros=251) + _sociedad(4, n, 7, 'NO ESTA EN EL SII', segundos=3))
+    a_medias = inicio + hechas + _sociedad(5, n, 3, segundos=22, parar=1)
+    resto = (_sociedad(5, n, 3, segundos=64, registros=188) + _sociedad(6, n, 4, segundos=57, registros=143)
+             + _sociedad(7, n, 5, segundos=49, registros=97) + _sociedad(8, n, 6, segundos=38, registros=61))
+    excel = inicio + hechas + resto + [{'tipo': 'consolidado'}, {'pausa': 9}]
+    espera = inicio + [{'tipo': 'espera', 'minutos': 10, 'hasta': '09:40'}, {'pausa': 64}]
+
+    def contados(ev):
+        av = A.Avance(12)
+        return [av.evento(e) if 'tipo' in e else e for e in ev]
+    # el aviso del final lo manda la API, no el motor; y el título de la ventana vuelve a ser el de siempre
+    fin = contados(excel) + [{'tipo': 'fin_descarga', 'ok': True, 'html': resumen, 'titulo': A.TITULO}]
+    return {'descargar': contados(a_medias), 'descarga-inicio': contados(a_medias), 'descarga-excel': contados(excel),
+            'descarga-espera': contados(espera), 'descarga-fin': fin}
 
 
 def grabar(cfg):
@@ -366,7 +408,8 @@ def grabar(cfg):
                'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
                                        'hasta': o['hasta'], 'busca': ''}, 500),
                'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
-               'intragrupo': a.intragrupo(*intra), 'intra': intra, 'eventos': eventos()}
+               'intragrupo': a.intragrupo(*intra), 'intra': intra,
+               'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), cfg)))}
     # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
     propia = os.environ['SII_CONFIG']
     os.environ['SII_CONFIG'] = os.path.join(DEMO, 'luis', 'config.json')
@@ -406,6 +449,7 @@ const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
   : PANTALLA === 'unirse' ? { version: DEMO.inicio.version, configurado: false }
   : PANTALLA === 'descargando' ? Object.assign({}, DEMO.inicio_equipo, { descargando: { quien: DEMO.inicio_equipo.equipo.quien, desde: '09:00', propia: false } })
   : PANTALLA === 'relevo' ? Object.assign({}, DEMO.inicio, { aviso: 'Esta carpeta la descarga ahora Luis, en PC-LUIS. Si tiene que descargarla este ordenador, elige «Volver a configurar» y guarda la configuración: así pasa a descargar este.' })
+  : PANTALLA === 'descarga-inicio' ? Object.assign({}, DEMO.inicio, { descargando: { ventana: true } })
   : DEMO.inicio;
 window.pywebview = { api: {
   inicio: () => copia(INICIO), actualizacion: () => copia({ hay: false }),
@@ -436,13 +480,18 @@ setTimeout(async () => {
     pintar();
     return;
   }
-  await ir(PANTALLA, 'vista');
-  if (PANTALLA === 'descargar') {
+  if (DEMO.eventos[PANTALLA]) {  // una descarga simulada, con los eventos del motor ya contados por api.Avance
+    await ir('descargar', 'vista');
     await empezarDescarga();
     let t = Date.now();
     Date.now = () => t;  // un reloj que avanza con la descarga simulada
-    for (const e of DEMO.eventos) { if (e.pausa) t += e.pausa * 1000; else cs.evento(e); }
+    for (const e of DEMO.eventos[PANTALLA]) { if (e.pausa) t += e.pausa * 1000; else cs.evento(e); }
+    const ultimo = DEMO.eventos[PANTALLA].filter((e) => e.titulo).pop();  // el título que pondría Python
+    if (ultimo) document.querySelector('.titulo-ventana span').textContent = ultimo.titulo;
+    if (PANTALLA === 'descarga-inicio') await ir('inicio', 'vista');
+    return;
   }
+  await ir(PANTALLA, 'vista');
   if (PANTALLA === 'intragrupo') {
     await new Promise((r) => setTimeout(r, 50));
     [estado.intra.desde, estado.intra.hasta] = DEMO.intra;

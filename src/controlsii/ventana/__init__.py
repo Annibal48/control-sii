@@ -50,10 +50,10 @@ def ejecutar():
         from controlsii import ui
         ui.error('Falta la librería de la ventana (pywebview). Actualiza Control SII: control-sii actualizar')
         return 2
-    from controlsii.ventana.api import Api
+    from controlsii.ventana.api import TITULO, Api
     _identidad()
     api = Api()
-    ventana = webview.create_window('Control SII', url=Path(WEB, 'index.html').as_uri(), js_api=api, width=1280,
+    ventana = webview.create_window(TITULO, url=Path(WEB, 'index.html').as_uri(), js_api=api, width=1280,
                                     height=820, min_size=(980, 640), background_color='#F5F6F8', text_select=True)
     api._ventana = ventana
     ventana.events.closing += api._cerrando

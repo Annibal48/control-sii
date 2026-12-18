@@ -103,9 +103,11 @@ def texto_fase(e):
     return FASES.get(fase, fase)
 
 
-def texto_espera(e):
-    return (f'[yellow]⚠[/] No hay ningún certificado en Windows (¿gestor de certificados cerrado?). '
-            f'Vuelvo a mirar cada {e.get("minutos")} min, hasta las {e.get("hasta")}')
+def texto_espera(e, marcado=True):
+    """La espera de los certificados: con la marca de Rich para la consola, o en texto llano para la ventana."""
+    t = (f'No hay ningún certificado en Windows (¿gestor de certificados cerrado?). '
+         f'Vuelvo a mirar cada {e.get("minutos")} min, hasta las {e.get("hasta")}')
+    return f'[yellow]⚠[/] {t}' if marcado else t + '.'
 
 
 def _parar(p):

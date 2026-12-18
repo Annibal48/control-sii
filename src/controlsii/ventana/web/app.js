@@ -32,6 +32,26 @@ const fmt = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFr
 const eur = (x) => (x === null || x === undefined || x === '' ? '' : fmt.format(Number(x)) + ' €');
 const ent = (n) => new Intl.NumberFormat('es-ES').format(n);
 const punto = (clase) => el('span', { class: 'punto ' + clase });
+const puntoVivo = () => el('span', { class: 'punto p-curso vivo', 'aria-hidden': 'true' });  // algo en marcha
+
+// duraciones como las de la consola (descarga._dur): «41 s», «3 min 05 s»; desde una hora, «1 h 05 min»
+function duracion(seg) {
+  seg = Math.max(0, Math.round(seg));
+  if (seg < 60) return seg + ' s';
+  if (seg < 3600) return Math.floor(seg / 60) + ' min ' + String(seg % 60).padStart(2, '0') + ' s';
+  return Math.floor(seg / 3600) + ' h ' + String(Math.floor((seg % 3600) / 60)).padStart(2, '0') + ' min';
+}
+const hhmm = (ms) => new Date(ms).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+// un cronómetro en marcha (desde: milisegundos); cronometros() lo pone al día cada segundo mientras está en pantalla.
+// En letra de máquina, como las cifras; dentro de una frase, con la letra de la frase ('cifra')
+const cronometro = (desde, antes = '', clase = 'm') => el('span', { class: clase, 'data-desde': String(desde),
+  'data-antes': antes, text: antes + duracion((Date.now() - desde) / 1000) });
+function cronometros() {
+  for (const n of document.querySelectorAll('[data-desde]')) {
+    n.textContent = n.dataset.antes + duracion((Date.now() - Number(n.dataset.desde)) / 1000);
+  }
+}
+setInterval(cronometros, 1000);
 
 const ICONOS = {
   inicio: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -74,6 +94,7 @@ const TITULOS = {
 const ESTADOS = {  // estado del motor -> [texto, clase del punto]
   'OK': ['Correcta', 'p-ok'], 'NO ESTA EN EL SII': ['Fuera del SII', 'p-gris'], 'CON ERRORES': ['Con avisos', 'p-aviso'],
   'ERROR': ['Con error', 'p-mal'], 'SIN CERTIFICADO': ['Sin certificado', 'p-mal'],
+  'SIN TERMINAR': ['Sin terminar', 'p-aviso'],  // la descarga se cortó mientras iba por ella
 };
 const TIPOS_COMP = [  // [clave del resumen, texto, clase]
   ['fuera_de_plazo', 'Fuera de plazo', 'p-mal'], ['importe_distinto', 'Importe distinto', 'p-aviso'],
@@ -87,7 +108,7 @@ const TIPOS_INTRA = [
 
 const estado = {
   vista: 'inicio', datos: null, textos: {},
-  descarga: { corriendo: false, n: 0, hechas: 0, filas: new Map(), orden: [], notas: [], html: '', actual: null },
+  descarga: descargaNueva(false),
   flujo: null,  // {clave, html, spec, fin, ocupado}
   opciones: null,  // sociedades y fechas propuestas
   df: null, dr: null, dcargando: false, dexportando: false, ddesglose: false, davisos: [],  // datos descargados
@@ -119,10 +140,28 @@ function pintarMenu() {
     for (const [clave, texto, tipo] of items) {
       if (consulta() && SOLO_DESCARGA.has(clave)) continue;
       const actual = estado.vista === clave || (estado.vista === 'flujo' && estado.flujo && estado.flujo.clave === clave);
-      caja.append(el('button', { class: 'opcion', 'aria-current': actual ? 'page' : 'false', onclick: () => ir(clave, tipo) },
-        svg(ICONOS[clave]), texto));
+      caja.append(el('button', { class: 'opcion', 'data-clave': clave, 'aria-current': actual ? 'page' : 'false',
+        onclick: () => ir(clave, tipo) }, svg(ICONOS[clave]), texto));
     }
   }
+  marcaDescarga();
+}
+
+// mientras descarga, «Descargar de Hacienda» lleva un punto que late y por qué sociedad va, en cualquier pantalla.
+// Se pone al día en su sitio: rehacer el menú a cada aviso le quitaría el foco a quien lo recorre con el teclado
+function marcaDescarga() {
+  const b = document.querySelector('.opcion[data-clave="descargar"]');
+  if (!b) return;
+  const d = estado.descarga;
+  let m = b.querySelector('.en-curso');
+  if (!d.corriendo) {
+    if (m) { m.remove(); b.removeAttribute('aria-label'); }
+    return;
+  }
+  if (!m) { m = el('span', { class: 'en-curso' }, puntoVivo(), el('span', { class: 'm' })); b.append(m); }
+  const va = d.consolidando ? d.hechas : d.i;
+  m.lastChild.textContent = d.n && va ? va + '/' + d.n : '';
+  b.setAttribute('aria-label', 'Descargar de Hacienda: descarga en marcha' + (d.n && va ? ', sociedad ' + va + ' de ' + d.n : ''));
 }
 
 async function ir(clave, tipo) {
@@ -287,10 +326,16 @@ function vistaInicio() {
         el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: pasarAConsulta }, 'Pasar a solo consultar'),
           el('button', { class: 'btn2', onclick: () => ir('configurar', 'vista') }, 'Volver a configurar')))
       : el('button', { class: 'btn', onclick: () => { ir('descargar', 'vista'); empezarDescarga(); } }, estado.descarga.corriendo ? 'Ver la descarga en marcha' : 'Descargar lo pendiente'));
-  // avisos del equipo: la carpeta no está, o hay una descarga en marcha (de otro ordenador o la automática de este)
+  // avisos: la carpeta del equipo no está, o hay una descarga en marcha (la de esta ventana, la de otro ordenador o la
+  // automática de este)
   const avisos = [];
   if (d.error_equipo) avisos.push(el('div', { class: 'tarjeta' }, punto('p-mal'), d.error_equipo));
-  if (d.descargando) avisos.push(el('div', { class: 'tarjeta' }, punto('p-curso'), (d.descargando.propia
+  const dd = estado.descarga;
+  if (d.descargando && d.descargando.ventana) {  // la de esta ventana
+    avisos.push(el('div', { class: 'tarjeta' }, puntoVivo(), dd.corriendo
+      ? ['Descarga en marcha desde las ' + hhmm(dd.inicio) + ' · lleva ', cronometro(dd.inicio, '', 'cifra'), '. Lo que ves se pondrá al día al terminar.']
+      : 'Descarga en marcha. Lo que ves se pondrá al día al terminar.'));
+  } else if (d.descargando) avisos.push(el('div', { class: 'tarjeta' }, punto('p-curso'), (d.descargando.propia
     ? 'La descarga automática está en marcha en este ordenador desde las ' + d.descargando.desde
     : 'Descargando ahora: ' + d.descargando.quien + ', desde las ' + d.descargando.desde) + '. Lo que ves se pondrá al día al terminar.'));
   const fila = el('div', { class: 'fila' }, periodos, lateral);
@@ -308,55 +353,79 @@ async function pasarAConsulta() {
 }
 
 // ------------------------------------------------------------------ descarga
+// el estado de una descarga: n sociedades, i la que va, avance de 0 a 1 (null mientras no se puede medir)
+function descargaNueva(corriendo) {
+  return { corriendo, n: 0, i: 0, hechas: 0, avance: null, filas: new Map(), orden: [], notas: [], html: '', ok: null,
+    actual: null, espera: false, consolidando: false, inicio: Date.now(), fin: null };
+}
+
 async function empezarDescarga() {
   if (estado.descarga.corriendo) return;
   const r = await api().descargar();
   if (!r.ok) { cs.aviso(r.mensaje); return; }
-  estado.descarga = { corriendo: true, n: 0, hechas: 0, filas: new Map(), orden: [], notas: [], html: '', actual: null, inicio: Date.now() };
+  estado.descarga = descargaNueva(true);
   pintar();
 }
 
+// cada evento del motor llega contado por Python (api.Avance): 'ahora' (lo que hace la sociedad en curso), 'avance'
+// (de 0 a 1, o null) y 'titulo' (el de la ventana, que pone Python)
 cs.evento = (e) => {
   const d = estado.descarga;
   const t = e.tipo;
+  if ('avance' in e) d.avance = e.avance;
   if (t === 'inicio') d.n = Number(e.sociedades || 0);
   else if (t === 'nota') d.notas.push(e.texto);
-  else if (t === 'espera') d.notas.push(e.mensaje || e.texto || 'Esperando a que estén los certificados…');
+  else if (t === 'espera') { d.espera = true; d.notas.push(e.texto || 'Esperando a que estén los certificados'); }
   else if (t === 'sociedad') {
-    d.actual = e.nif;
+    d.actual = e.nif; d.i = Number(e.i || d.i + 1); d.n = Number(e.n || d.n); d.espera = false;
     if (!d.filas.has(e.nif)) d.orden.push(e.nif);
-    d.filas.set(e.nif, { nombre: e.nombre || e.nif, estado: 'curso', paso: 'Empezando', facturas: '', tiempo: '', desde: Date.now() });
+    d.filas.set(e.nif, { nombre: e.nombre || e.nif, estado: 'curso', paso: e.ahora || 'Empezando', facturas: '', tiempo: '', desde: Date.now() });
   } else if (t === 'fase' || t === 'paso') {
     const f = d.filas.get(d.actual);
-    if (f) f.paso = [e.fase, e.periodo, e.total ? e.hecho + '/' + e.total : ''].filter(Boolean).join(' · ');
+    if (f) f.paso = e.ahora || [e.fase, e.periodo].filter(Boolean).join(' · ');
   } else if (t === 'fin_sociedad') {
     const f = d.filas.get(e.nif);
     if (f) {
-      f.estado = e.estado; f.facturas = e.registros ?? ''; f.paso = '';
-      f.tiempo = Math.round((Date.now() - f.desde) / 1000) + ' s';
+      f.estado = e.estado; f.paso = ''; f.tiempo = duracion((Date.now() - f.desde) / 1000);
+      f.facturas = ['OK', 'CON ERRORES'].includes(e.estado) ? (e.registros ?? '') : '';  // las que no se han bajado, sin cifra
     }
     d.hechas += 1;
-  } else if (t === 'consolidado') d.notas.push('Juntando todas las sociedades en el Excel consolidado…');
+  } else if (t === 'consolidado') d.consolidando = true;
   else if (t === 'fin_descarga') {
-    d.corriendo = false; d.html = e.html; d.ok = e.ok;
-    estado.socs = null; estado.dr = null;  // lo descargado ha cambiado
+    d.corriendo = false; d.consolidando = false; d.html = e.html; d.ok = e.ok; d.fin = Date.now();
+    for (const f of d.filas.values()) if (f.estado === 'curso') { f.estado = 'SIN TERMINAR'; f.paso = ''; }
+    estado.socs = null; estado.dr = null; estado.est.r = null;  // lo descargado ha cambiado
     cs.aviso(e.ok ? 'Descarga terminada' : 'La descarga ha terminado con problemas: mira el resultado');
     cargarInicio();
   }
-  if (estado.vista === 'descargar') pintar();
+  if (estado.vista === 'descargar') pintar(); else marcaDescarga();
 };
 
 function vistaDescarga() {
   const d = estado.descarga;
-  const n = d.n || d.orden.length || 1;
+  const actual = d.corriendo && d.actual ? d.filas.get(d.actual) : null;
+  const cab = !d.corriendo ? (d.fin ? (d.ok === false ? 'Terminada con problemas' : 'Terminada') : 'Lista para empezar')
+    : d.consolidando ? 'Creando el Excel consolidado'
+    : actual ? actual.nombre
+    : d.espera ? 'Esperando a que estén los certificados' : 'Preparando la descarga';
+  const va = d.corriendo && !d.consolidando ? d.i : d.hechas;  // la sociedad que va; al final, las hechas
+  const cuenta = d.n && (va || !d.corriendo) ? va + ' de ' + d.n : '';
+  // la barra: lo que dice Python mientras descarga; al final, las sociedades hechas. null: aún no se puede medir
+  const parte = d.corriendo ? d.avance : (d.n ? d.hechas / d.n : null);
+  const pct = parte === null || parte === undefined ? null : Math.round(Math.min(Math.max(parte, 0), 1) * 100);
+  const barra = el('div', { class: 'barra-fondo', style: 'margin-top: 8px', role: 'progressbar', 'aria-label': 'Avance de la descarga',
+    'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': pct === null ? null : String(pct) },
+    d.corriendo && pct === null ? el('div', { class: 'barra indeterminada' })
+      : el('div', { class: 'barra', style: 'transform: scaleX(' + (pct || 0) / 100 + ')' }));
+  const paso = d.consolidando ? 'Junta las ' + d.n + ' sociedades en un solo Excel; puede tardar un poco' : actual ? actual.paso : '';
+  const tiempo = d.corriendo ? cronometro(d.inicio, 'Lleva ') : d.fin ? el('span', { class: 'm', text: 'Ha tardado ' + duracion((d.fin - d.inicio) / 1000) }) : null;
   const prog = el('div', { style: 'flex: 1 1 320px; min-width: 0' },
     el('div', { class: 'botones', style: 'justify-content: space-between; font-size: 14px; color: var(--texto-2)' },
-      el('span', { text: d.corriendo ? (d.actual && d.filas.get(d.actual) ? d.filas.get(d.actual).nombre : 'Preparando…') : (d.html ? 'Terminada' : 'Lista para empezar') }),
-      el('span', { class: 'm', text: d.hechas + ' de ' + (d.n || '–') })),
-    el('div', { class: 'barra-fondo', style: 'margin-top: 8px' },
-      d.corriendo && !d.n ? el('div', { class: 'barra indeterminada' }) : el('div', { class: 'barra', style: 'transform: scaleX(' + Math.min(d.hechas / n, 1) + ')' })));
+      el('span', { text: cab }), el('span', { class: 'm', text: cuenta })),
+    barra,
+    paso || tiempo ? el('div', { class: 'linea-paso' }, el('span', { class: 'corta', text: paso }), tiempo) : null);
   const arriba = el('div', { class: 'botones', style: 'gap: 24px; margin-bottom: 24px' },
-    el('button', { class: 'btn', disabled: d.corriendo, onclick: empezarDescarga }, d.corriendo ? 'Descargando…' : d.html ? 'Volver a descargar' : 'Descargar ahora'), prog);
+    el('button', { class: 'btn', disabled: d.corriendo, onclick: empezarDescarga }, d.corriendo ? 'Descargando…' : d.fin ? 'Volver a descargar' : 'Descargar ahora'), prog);
   const partes = [arriba];
   if (d.corriendo) partes.push(el('div', { class: 'nota', style: 'margin-bottom: 16px', text: 'Solo consulta: no se envía nada a Hacienda. Puedes moverte por el programa mientras descarga; no cierres la ventana.' }));
   if (d.orden.length) {
@@ -364,11 +433,13 @@ function vistaDescarga() {
       el('thead', {}, el('tr', {}, ...['Sociedad', 'Estado', 'Ahora', 'Facturas', 'Tiempo'].map((h, i) => el('th', { text: h, style: i > 2 ? 'text-align: right' : '' })))),
       el('tbody', {}, ...d.orden.map((nif) => {
         const f = d.filas.get(nif);
+        const enCurso = f.estado === 'curso' && d.corriendo;
         const [txt, clase] = f.estado === 'curso' ? ['Descargando', 'p-curso'] : (ESTADOS[f.estado] || [f.estado, 'p-gris']);
         return el('tr', {}, el('td', { text: f.nombre }),
-          el('td', {}, el('span', { class: 'estado' }, punto(clase), txt)),
-          el('td', { class: 'm', style: 'font-size: 13px; color: var(--texto-2)', text: f.paso }),
-          el('td', { class: 'num', text: String(f.facturas) }), el('td', { class: 'num', style: 'color: var(--texto-2)', text: f.tiempo }));
+          el('td', {}, el('span', { class: 'estado' }, enCurso ? puntoVivo() : punto(clase), txt)),
+          el('td', { style: 'color: var(--texto-2)', text: f.paso }),
+          el('td', { class: 'num', text: String(f.facturas) }),
+          el('td', { class: 'num', style: 'color: var(--texto-2)' }, enCurso ? cronometro(f.desde) : f.tiempo));
       }))));
   }
   for (const nota of d.notas.slice(-5)) partes.push(el('div', { class: 'nota', style: 'margin-bottom: 8px', text: nota }));
@@ -378,7 +449,7 @@ function vistaDescarga() {
       el('button', { class: 'btn2', onclick: () => ir('datos', 'vista') }, 'Ver los datos'),
       el('button', { class: 'btn2', onclick: () => ir('comparar', 'vista') }, 'Comparar con mi contabilidad')));
   }
-  if (!d.corriendo && !d.html && !d.orden.length) {
+  if (!d.corriendo && !d.fin && !d.orden.length) {
     partes.push(el('div', { class: 'tarjeta', text: 'Se descarga lo que falte de cada sociedad configurada: la primera vez de cada sociedad tarda unos minutos; después, solo los meses pendientes.' }));
   }
   return el('div', {}, ...partes);

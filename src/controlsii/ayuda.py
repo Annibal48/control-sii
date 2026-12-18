@@ -69,7 +69,8 @@ Para cada sociedad, por orden:
   4. Descarga los libros mes a mes. La primera vez empieza en julio de 2017 y tarda unos minutos por sociedad; después solo pide los meses pendientes y el último mes cerrado.
   5. Guarda los CSV y el Excel de la sociedad.
 
-Mientras descarga verás una barra por sociedad y otra con el total. Al terminar, una tabla con lo descargado.
+Mientras descarga verás por qué sociedad y qué mes va, cuánto tiempo lleva y una barra que avanza con cada mes (en la consola, una por sociedad y otra con el total). En la ventana, el título también dice por cuál va: se ve en la barra de tareas aunque esté minimizada.
+Al terminar, una tabla con lo descargado.
 La primera descarga de cada mes repasa también los 12 últimos meses, por si hubo cambios tardíos."""),
 
         ('Comparar con tu contabilidad', f"""
