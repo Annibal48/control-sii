@@ -42,7 +42,7 @@ han enviado, cuáles están fuera de plazo y cuáles tienen otro importe.
 
         ('El menú, opción por opción', """
 [bold]Inicio[/]                         carpeta, sociedades y cómo fue la última descarga.
-[bold]Descargar de Hacienda[/]          descarga los meses pendientes de todas las sociedades.
+[bold]Descargar de Hacienda[/]          descarga los meses pendientes de todas las sociedades (en la ventana, también solo de las que elijas).
 [bold]Comparar con mi contabilidad[/]   cruza el SII con los libros de IVA de la carpeta de libros.
 [bold]Cruce intragrupo[/]               lo emitido entre sociedades del grupo frente a lo recibido.
 [bold]Excel por periodos[/]             las facturas del SII de unas fechas, para una auditoría o una inspección.

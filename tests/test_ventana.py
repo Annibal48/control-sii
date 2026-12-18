@@ -232,6 +232,34 @@ def test_un_evento_raro_no_para_la_descarga():
     assert e['tipo'] == 'paso' and e['avance'] is None and 'ahora' not in e
 
 
+def test_descargar_solo_las_sociedades_elegidas(tmp_path, monkeypatch):
+    cfg = C.nueva()
+    cfg['carpeta_datos'] = str(tmp_path / 'datos')
+    cfg['sociedades'] = [{'nif': 'B0000000%d' % i, 'nombre': 'EMPRESA %d, S.L.' % i, 'carpeta': '%d. EMPRESA' % i}
+                         for i in (1, 2, 3)]
+    _, cfg['rutas'] = C.preparar_carpeta(cfg['carpeta_datos'])
+    C.guardar(cfg)
+    pedidas = []
+    monkeypatch.setattr(D, 'preparar', lambda c, nifs=None, *a, **k: pedidas.append(('preparar', nifs)) or ([], {}, 1, False))
+    monkeypatch.setattr(D, 'lanzar', lambda args, env, al_evento: (0, []))
+    monkeypatch.setattr(D, 'cerrar', lambda c, p, nifs=None: pedidas.append(('cerrar', nifs)) or {'sociedades': []})
+    monkeypatch.setattr(D, 'resumen', lambda res, c: None)
+
+    def descargar(nifs):
+        a = _api()
+        r = a.descargar(nifs)
+        if r['ok']:
+            _esperar(lambda: [e for e in a._ventana.mensajes('cs.evento') if e['tipo'] == 'fin_descarga'])
+        return r
+    assert descargar([]) == {'ok': False, 'mensaje': 'Marca al menos una sociedad.'}
+    assert descargar(['B00099999'])['ok'] is False and pedidas == []  # una que no está configurada no se pide
+    assert descargar(['B00000002', 'B00000002', 'B00000003']) == {'ok': True}
+    assert pedidas == [('preparar', ['B00000002', 'B00000003']), ('cerrar', ['B00000002', 'B00000003'])]
+    pedidas.clear()
+    assert descargar(['B00000003', 'B00000001', 'B00000002']) == {'ok': True}  # todas: la descarga de siempre, que
+    assert pedidas == [('preparar', None), ('cerrar', None)]  # también cuenta como la revisión profunda del mes
+
+
 def test_la_pantalla_no_mete_html_propio():
     """El JavaScript pone el texto con textContent; el único innerHTML es el del HTML que genera Rich."""
     js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()

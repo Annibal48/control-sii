@@ -79,7 +79,7 @@ const MENU = [
 ];
 const TITULOS = {
   inicio: ['Inicio', 'Qué tienes descargado de cada sociedad'],
-  descargar: ['Descargar de Hacienda', 'Pide a la AEAT los meses pendientes de todas las sociedades'],
+  descargar: ['Descargar de Hacienda', 'Pide a la AEAT los meses pendientes de todas tus sociedades o de las que elijas'],
   comparar: ['Comparar con mi contabilidad', 'Cruza el SII con tu libro de IVA y te dice qué revisar'],
   intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
@@ -109,6 +109,7 @@ const TIPOS_INTRA = [
 const estado = {
   vista: 'inicio', datos: null, textos: {},
   descarga: descargaNueva(false),
+  elegir: { modo: 'todas', marcadas: new Set() },  // qué sociedades descargar: todas o las marcadas (por NIF)
   flujo: null,  // {clave, html, spec, fin, ocupado}
   opciones: null,  // sociedades y fechas propuestas
   df: null, dr: null, dcargando: false, dexportando: false, ddesglose: false, davisos: [],  // datos descargados
@@ -359,12 +360,59 @@ function descargaNueva(corriendo) {
     actual: null, espera: false, consolidando: false, inicio: Date.now(), fin: null };
 }
 
-async function empezarDescarga() {
+// nifs: las sociedades a descargar; sin ellas, todas (el botón del Inicio descarga siempre todas)
+async function empezarDescarga(nifs) {
   if (estado.descarga.corriendo) return;
-  const r = await api().descargar();
+  const r = await api().descargar(Array.isArray(nifs) ? nifs : null);
   if (!r.ok) { cs.aviso(r.mensaje); return; }
   estado.descarga = descargaNueva(true);
   pintar();
+}
+
+// ---- qué sociedades: todas o las que se marquen (de las del Inicio, en el orden de la configuración)
+const sociedadesConf = () => (estado.datos && estado.datos.tiras) || [];
+const marcadas = () => sociedadesConf().filter((t) => estado.elegir.marcadas.has(t.nif)).map((t) => t.nif);
+const puedeDescargar = () => !estado.descarga.corriendo && (estado.elegir.modo === 'todas' || marcadas().length > 0);
+function textoDescargar() {
+  const d = estado.descarga;
+  if (d.corriendo) return 'Descargando…';
+  if (estado.elegir.modo === 'elegir') {
+    const n = marcadas().length;
+    return !n ? 'Marca alguna sociedad' : 'Descargar ' + n + (n === 1 ? ' sociedad' : ' sociedades');
+  }
+  return d.fin ? 'Volver a descargar' : 'Descargar ahora';
+}
+function actualizarElegir() {  // al marcar o desmarcar, sin repintar: la casilla no pierde el foco
+  const b = $('#btn-descargar');
+  if (b) { b.textContent = textoDescargar(); b.disabled = !puedeDescargar(); }
+  const c = $('#cuenta-elegidas');
+  if (c) c.textContent = marcadas().length + ' de ' + sociedadesConf().length + ' marcadas';
+}
+
+function elegirSociedades() {
+  const e = estado.elegir, socs = sociedadesConf();
+  const modo = (m) => { e.modo = m; pintar(); const b = $('.seg[data-modo="' + m + '"]'); if (b) b.focus(); };
+  const seg = el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué sociedades descargar' },
+    el('button', { class: 'seg', 'data-modo': 'todas', 'aria-pressed': e.modo === 'todas' ? 'true' : 'false', onclick: () => modo('todas') },
+      'Todas', el('span', { class: 'm cuenta', text: String(socs.length) })),
+    el('button', { class: 'seg', 'data-modo': 'elegir', 'aria-pressed': e.modo === 'elegir' ? 'true' : 'false', onclick: () => modo('elegir') }, 'Elegir'));
+  const partes = [el('div', { class: 'filtros' }, el('span', { class: 'rotulo', text: 'Sociedades' }), seg)];
+  if (e.modo === 'elegir') {
+    const casillas = socs.map((t) => el('input', { type: 'checkbox', checked: e.marcadas.has(t.nif), 'data-nif': t.nif,
+      onchange: (ev) => { if (ev.target.checked) e.marcadas.add(t.nif); else e.marcadas.delete(t.nif); actualizarElegir(); } }));
+    const todas = (si) => {
+      for (const c of casillas) { c.checked = si; if (si) e.marcadas.add(c.dataset.nif); else e.marcadas.delete(c.dataset.nif); }
+      actualizarElegir();
+    };
+    partes.push(el('div', { class: 'lista-elegir', role: 'group', 'aria-label': 'Sociedades que descargar' },
+      ...socs.map((t, i) => el('label', { class: 'elegible' }, casillas[i], el('span', { class: 'corta', text: t.nombre }),
+        el('span', { class: 'nota' }, t.texto, t.periodo ? el('span', { class: 'm', text: ' ' + t.periodo }) : null)))));
+    partes.push(el('div', { class: 'botones', style: 'gap: 16px' },
+      el('button', { class: 'enlace', onclick: () => todas(true) }, 'Marcar todas'),
+      el('button', { class: 'enlace', onclick: () => todas(false) }, 'Ninguna'),
+      el('span', { class: 'nota', id: 'cuenta-elegidas', text: marcadas().length + ' de ' + socs.length + ' marcadas' })));
+  }
+  return el('div', { class: 'pila-8', style: 'margin-bottom: 24px' }, ...partes);
 }
 
 // cada evento del motor llega contado por Python (api.Avance): 'ahora' (lo que hace la sociedad en curso), 'avance'
@@ -425,8 +473,9 @@ function vistaDescarga() {
     barra,
     paso || tiempo ? el('div', { class: 'linea-paso' }, el('span', { class: 'corta', text: paso }), tiempo) : null);
   const arriba = el('div', { class: 'botones', style: 'gap: 24px; margin-bottom: 24px' },
-    el('button', { class: 'btn', disabled: d.corriendo, onclick: empezarDescarga }, d.corriendo ? 'Descargando…' : d.fin ? 'Volver a descargar' : 'Descargar ahora'), prog);
-  const partes = [arriba];
+    el('button', { class: 'btn', id: 'btn-descargar', disabled: !puedeDescargar(),
+      onclick: () => empezarDescarga(estado.elegir.modo === 'elegir' ? marcadas() : null) }, textoDescargar()), prog);
+  const partes = d.corriendo ? [arriba] : [elegirSociedades(), arriba];
   if (d.corriendo) partes.push(el('div', { class: 'nota', style: 'margin-bottom: 16px', text: 'Solo consulta: no se envía nada a Hacienda. Puedes moverte por el programa mientras descarga; no cierres la ventana.' }));
   if (d.orden.length) {
     partes.push(el('table', { class: 'tabla', style: 'margin-bottom: 24px' },
@@ -511,11 +560,19 @@ function vistaDatos() {
   if (estado.dcargando && !r) partes.push(cargando('Leyendo las facturas descargadas…'));
   if (r && r.ok) {
     const ambos = f.libro === 'ambos', todas = !f.nif;
-    partes.push(el('div', { class: 'resumen-datos' },
+    const resumen = el('div', { class: 'resumen-datos' },
       el('span', { class: 'm' }, ent(r.total) + ' facturas · base ' + eur(r.suma.base) + ' · IVA ' + eur(r.suma.cuota) + ' · total ' + eur(r.suma.total)),
       r.anuladas ? el('span', { class: 'nota', text: r.anuladas + ' anuladas no suman' }) : null,
-      r.total > r.filas.length ? el('span', { class: 'nota', text: 'Se ven las ' + r.filas.length + ' primeras; el Excel lleva todas' }) : null,
-      estado.dcargando ? el('span', { class: 'nota', text: 'Actualizando…' }) : null));
+      estado.dcargando ? el('span', { class: 'nota', text: 'Actualizando…' }) : null);
+    // exportar va arriba, junto al resumen: con muchas facturas, debajo de la tabla no se llega a ver
+    const exportar = el('div', { class: 'botones', style: 'margin-left: auto' },
+      el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: estado.ddesglose, onchange: (ev) => { estado.ddesglose = ev.target.checked; } }), 'Con el desglose por tipo de IVA'),
+      el('button', { class: 'btn', disabled: estado.dexportando || !r.total, onclick: exportarDatos }, estado.dexportando ? 'Preparando el Excel…' : 'Exportar a Excel'));
+    const lleva = 'una hoja de procedencia: qué se pidió, de qué descarga sale y qué puede faltar.';
+    partes.push(el('div', { class: 'pila-8' }, el('div', { class: 'barra-datos' }, resumen, exportar),
+      el('div', { class: 'nota', text: r.total > r.filas.length
+        ? 'Se ven las ' + r.filas.length + ' primeras; el Excel lleva todas, con ' + lleva : 'El Excel lleva ' + lleva }),
+      ...estado.davisos.map((a) => el('div', { class: 'nota' }, punto('p-aviso'), a))));
     if (r.filas.length) {
       const cab = [...(ambos ? ['Libro'] : []), 'Fecha', 'Factura', f.libro === 'emitidas' ? 'Cliente' : f.libro === 'recibidas' ? 'Proveedor' : 'Cliente o proveedor', ...(todas ? ['Sociedad'] : []), 'Base', 'IVA', 'Total', 'SII'];
       const derecha = new Set(['Base', 'IVA', 'Total']);
@@ -533,11 +590,6 @@ function vistaDatos() {
     } else {
       partes.push(el('div', { class: 'tarjeta', text: 'Ninguna factura con esos filtros.' }));
     }
-    partes.push(el('div', { class: 'botones', style: 'margin-top: 16px' },
-      el('button', { class: 'btn', disabled: estado.dexportando || !r.total, onclick: exportarDatos }, estado.dexportando ? 'Preparando el Excel…' : 'Exportar a Excel'),
-      el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: estado.ddesglose, onchange: (ev) => { estado.ddesglose = ev.target.checked; } }), 'Con el desglose por tipo de IVA'),
-      el('span', { class: 'nota', text: 'Lleva una hoja de procedencia: qué se pidió, de qué descarga sale y qué puede faltar.' })));
-    for (const a of estado.davisos) partes.push(el('div', { class: 'nota', style: 'margin-top: 8px' }, punto('p-aviso'), a));
   }
   return el('div', { class: 'pila' }, ...partes);
 }

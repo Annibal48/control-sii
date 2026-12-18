@@ -586,7 +586,8 @@ class Api:
         return bool(d and os.path.isdir(d))
 
     # ---- descarga
-    def descargar(self):
+    def descargar(self, nifs=None):
+        """Descarga lo pendiente de todas las sociedades o, con nifs, solo de esas (como «descargar --nif»)."""
         cfg = C.cargar()
         if self._descargando:
             return {'ok': False, 'mensaje': 'Ya hay una descarga en marcha.'}
@@ -597,11 +598,18 @@ class Api:
         motivo = _no_puede(cfg)
         if motivo:
             return {'ok': False, 'mensaje': motivo}
+        if nifs is not None:
+            configuradas = {s['nif'] for s in cfg['sociedades']}
+            nifs = list(dict.fromkeys(n for n in nifs if isinstance(n, str) and n in configuradas))
+            if not nifs:
+                return {'ok': False, 'mensaje': 'Marca al menos una sociedad.'}
+            if len(nifs) == len(configuradas):
+                nifs = None  # todas: una descarga completa, que también anota la revisión profunda del mes
         self._descargando = True
-        threading.Thread(target=self._descarga, args=(cfg,), daemon=True).start()
+        threading.Thread(target=self._descarga, args=(cfg, nifs), daemon=True).start()
         return {'ok': True}
 
-    def _descarga(self, cfg):
+    def _descarga(self, cfg, nifs=None):
         from controlsii import descarga as D
         otras, res = [], None
         try:  # como el motor: 12 meses de proveedores si la configuración no dice otra cosa
@@ -619,14 +627,14 @@ class Api:
             self._poner_titulo(e.get('titulo'))
         try:
             self._poner_titulo(avance.titulo)
-            args, env, revisar, profunda = D.preparar(cfg)
+            args, env, revisar, profunda = D.preparar(cfg, nifs)
             if profunda:
                 self._js('cs.evento', {'tipo': 'nota', 'texto': 'Primera descarga del mes: también se repasan los '
                                                                 '%d últimos meses cerrados' % revisar})
             from controlsii import equipo as E
             with E.descargando(cfg):  # el candado de la carpeta, para el resto del equipo
                 _, otras = D.lanzar(args, env, al_evento)
-                res = D.cerrar(cfg, profunda)
+                res = D.cerrar(cfg, profunda, nifs)  # solo unas: no cuenta como la revisión profunda del mes
         except Exception as e:  # noqa: BLE001
             from controlsii import problema
             problema.registrar_error(e)

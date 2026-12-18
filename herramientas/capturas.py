@@ -49,9 +49,9 @@ CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que 
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
-# que descargaba antes cuando otro ha tomado el relevo, y la descarga esperando los certificados, creando el Excel
-# consolidado del final, terminada o vista desde el Inicio
-EXTRAS = ['descargando', 'relevo', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio']
+# que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, y la descarga esperando los
+# certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio
+EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -477,6 +477,14 @@ setTimeout(async () => {
     await ir('configurar', 'vista');
     await new Promise((r) => setTimeout(r, 50));
     estado.conf.equipo.info = DEMO.revisar;
+    pintar();
+    return;
+  }
+  if (PANTALLA === 'descarga-elegir') {  // qué sociedades descargar: marcadas la que va atrasada y otra
+    if (!estado.datos) await cargarInicio();
+    await ir('descargar', 'vista');
+    estado.elegir.modo = 'elegir';
+    DEMO.inicio.tiras.filter((t, i) => t.texto === 'Cerrado hasta' || i === 3).forEach((t) => estado.elegir.marcadas.add(t.nif));
     pintar();
     return;
   }

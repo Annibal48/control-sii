@@ -83,7 +83,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | Pantalla | Qué hace |
 |:---|:---|
 | **Inicio** | una tira de 12 meses por sociedad con lo que ya tienes descargado, la última descarga y la descarga automática |
-| **Descargar de Hacienda** | descarga lo pendiente, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
+| **Descargar de Hacienda** | descarga lo pendiente de todas las sociedades o solo de las que elijas, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
 | **Datos descargados** | las facturas del SII con filtros y buscador; «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
@@ -104,6 +104,7 @@ Al abrirse, mira si hay una versión nueva. Si la hay, la ofrece arriba y, al ac
 - **Después, solo lo que falta**: el mes en curso, los meses que aún no estaban cerrados y el último mes cerrado, por si hubo cambios. Un mes se da por cerrado a partir del día 16 del mes siguiente.
 - **Una vez al mes, una revisión más profunda**: se vuelven a bajar los últimos 12 meses cerrados, para detectar correcciones tardías.
 - **Facturas de proveedores**: siempre los últimos 12 meses.
+- **Todas o solo algunas**: por defecto, todas las sociedades; con «Elegir» marcas las que quieras (por ejemplo, la que va atrasada). Descargar solo algunas no cuenta como la revisión profunda del mes: esa se hace en la siguiente descarga de todas.
 
 Mientras descarga ves por qué sociedad, qué libro y qué mes va, una barra que avanza con cada mes que llega de Hacienda y cuánto tiempo lleva. Puedes moverte por el programa: en el menú, «Descargar de Hacienda» lleva un punto y por qué sociedad va, y el título de la ventana también lo dice, así que se ve en la barra de tareas aunque la tengas minimizada. Al final, mientras junta todas las sociedades en el Excel consolidado, la barra va y viene: está trabajando aunque no pueda medir cuánto le falta.
 

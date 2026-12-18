@@ -109,6 +109,20 @@ input[type=checkbox]:focus-visible { outline: 2px solid var(--tinta); outline-of
 .en-curso { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--texto-3); }
 .en-curso .punto { margin-right: 0; }
 .cifra { font-variant-numeric: tabular-nums; }
+/* descargar: todas las sociedades o las que se marquen */
+.lista-elegir { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 2px 16px; padding: 8px;
+  border-radius: 12px; background: var(--tarjeta); box-shadow: inset 0 0 0 1px var(--linea); }
+.elegible { display: flex; align-items: center; gap: 12px; min-width: 0; height: 36px; padding: 0 12px; border-radius: 8px;
+  cursor: pointer; transition: background-color 150ms var(--curva); }
+.elegible:hover { background: var(--realce); }
+.elegible input { flex: none; margin: 0; accent-color: var(--tinta); }
+.elegible .corta { flex: 1 1 auto; min-width: 0; }
+.elegible .nota { flex: none; }
+.enlace { all: unset; cursor: pointer; color: var(--tinta); font-size: 13px; line-height: 20px; }
+.enlace:hover { text-decoration: underline; }
+.enlace:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; border-radius: 4px; }
+/* datos descargados: el resumen y la exportación, encima de la tabla */
+.barra-datos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .vivo { animation: latido 1.6s ease-in-out infinite alternate; }
 @keyframes latido { from { opacity: 1; } to { opacity: .35; } }
 
