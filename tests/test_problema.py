@@ -73,24 +73,29 @@ def test_registra_el_ultimo_error(tmp_path, monkeypatch):
 
 def test_enviar(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
-    respuestas = iter(['No me deja descargar', 'esto no es un correo', 'soporte@ejemplo.es'])
-    pantalla = []
-    monkeypatch.setattr(PR.ui, 'preguntar', lambda pregunta, defecto=None: next(respuestas))
+    respuestas = iter(['No me deja descargar\nSale un aviso en rojo', 'esto no es un correo', 'soporte@ejemplo.es'])
+    pantalla, largas = [], []
+
+    def preguntar(pregunta, defecto=None, largo=False):
+        largas.append(largo)
+        return next(respuestas)
+    monkeypatch.setattr(PR.ui, 'preguntar', preguntar)
     monkeypatch.setattr(PR.ui, 'si_no', lambda pregunta, defecto=True: True)
     monkeypatch.setattr(PR.ui, 'texto', lambda t='': pantalla.append(t))
     abiertos = []
     monkeypatch.setattr(PR, 'abrir_correo', lambda *a: abiertos.append(a) or 'outlook')
     assert PR.enviar(cfg) == 0
+    assert largas[0] is True and not any(largas[1:])  # la descripción, en un cuadro grande; el correo, en una línea
     para, asunto, cuerpo, adjunto = abiertos[0]
-    assert para == 'soporte@ejemplo.es' and 'Control SII' in asunto and 'No me deja descargar' in cuerpo
-    assert os.path.isfile(adjunto) and 'No me deja descargar' in open(adjunto, encoding='utf-8-sig').read()
+    assert para == 'soporte@ejemplo.es' and 'Control SII' in asunto and 'No me deja descargar\nSale un aviso en rojo' in cuerpo
+    assert os.path.isfile(adjunto) and 'Sale un aviso en rojo' in open(adjunto, encoding='utf-8-sig').read()
     assert any('No me deja descargar' in str(t) for t in pantalla)  # se enseña antes de enviarlo
     assert C.cargar()['soporte'] == 'soporte@ejemplo.es'  # y se recuerda
 
 
 def test_si_no_quiere_no_se_abre_nada(tmp_path, monkeypatch):
     cfg = _cfg(tmp_path)
-    monkeypatch.setattr(PR.ui, 'preguntar', lambda pregunta, defecto=None: 'algo')
+    monkeypatch.setattr(PR.ui, 'preguntar', lambda pregunta, defecto=None, largo=False: 'algo')
     monkeypatch.setattr(PR.ui, 'si_no', lambda pregunta, defecto=True: False)
     monkeypatch.setattr(PR, 'abrir_correo', lambda *a: pytest.fail('no debe abrir el correo'))
     assert PR.enviar(cfg) == 0

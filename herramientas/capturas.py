@@ -49,9 +49,11 @@ CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que 
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
-# que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, y la descarga esperando los
-# certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio
-EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio']
+# que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
+# certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, y la primera pregunta de
+# «Enviar un problema»
+EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio',
+          'problema']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -398,6 +400,29 @@ def eventos(resumen):
             'descarga-espera': contados(espera), 'descarga-fin': fin}
 
 
+def primera_pregunta(clave):
+    """La primera pregunta de un flujo (su página y su formulario) tal como le llega a la ventana: corre el flujo de
+    verdad hasta ahí y lo cancela."""
+    class Ventana:
+        def __init__(self):
+            self.js = []
+
+        def evaluate_js(self, s):
+            self.js.append(s)
+    b = A.Api()
+    b._ventana = Ventana()
+    b.flujo(clave)
+    preguntas = []
+    for _ in range(200):
+        preguntas = [m for m in (json.loads(s[len('cs.flujo('):-1]) for s in list(b._ventana.js) if s.startswith('cs.flujo('))
+                     if m['tipo'] == 'pregunta']
+        if preguntas:
+            break
+        time.sleep(0.05)
+    b.cancelar()
+    return preguntas[0] if preguntas else None
+
+
 def grabar(cfg):
     """Lo que la API real devuelve a cada pantalla."""
     CERT.listar = lambda: (certificados(), None)
@@ -409,7 +434,8 @@ def grabar(cfg):
                                        'hasta': o['hasta'], 'busca': ''}, 500),
                'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
                'intragrupo': a.intragrupo(*intra), 'intra': intra,
-               'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), cfg)))}
+               'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), cfg))),
+               'problema': primera_pregunta('problema')}
     # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
     propia = os.environ['SII_CONFIG']
     os.environ['SII_CONFIG'] = os.path.join(DEMO, 'luis', 'config.json')
@@ -477,6 +503,12 @@ setTimeout(async () => {
     await ir('configurar', 'vista');
     await new Promise((r) => setTimeout(r, 50));
     estado.conf.equipo.info = DEMO.revisar;
+    pintar();
+    return;
+  }
+  if (PANTALLA === 'problema') {  // «Enviar un problema»: su primera página y el cuadro para escribir, los de verdad
+    estado.flujo = { clave: 'problema', html: DEMO.problema.html, spec: DEMO.problema.spec, fin: null, ocupado: false };
+    estado.vista = 'flujo';
     pintar();
     return;
   }

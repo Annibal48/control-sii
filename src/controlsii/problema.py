@@ -200,12 +200,14 @@ def abrir_correo(para, asunto, cuerpo, adjunto):
 
 def enviar(cfg):
     """El flujo de la opción del menú."""
-    ui.titulo('Enviar un problema', 'Prepara un informe para quien te ayuda con Control SII y lo abre en tu correo')
+    ui.titulo('Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú')
     ui.texto()
-    ui.info('Antes de enviarlo verás exactamente lo que se manda. Los NIF, los nombres de las sociedades, los '
-            'correos y tu usuario de Windows van tapados. Nada se envía solo.')
+    ui.info('Escribe qué ha pasado. Control SII le añade los datos técnicos (la versión, el Windows y el registro de '
+            'la última descarga) y te enseña el informe entero antes de abrir tu correo. Los NIF, los nombres de las '
+            'sociedades, las direcciones de correo y tu usuario de Windows salen tapados. Nada sale de tu ordenador '
+            'hasta que pulses «Enviar» en tu correo.')
     ui.texto()
-    desc = ui.preguntar('¿Qué ha pasado? (qué hacías y qué ha salido)', '')
+    desc = ui.preguntar('¿Qué ha pasado? Cuenta qué estabas haciendo y qué ha salido en pantalla', '', largo=True)
     texto = informe(cfg, desc)
     ruta = guardar(texto)
     ui.titulo('Esto es lo que se enviará')
@@ -228,9 +230,9 @@ def enviar(cfg):
         C.guardar(cfg)
         ui.info('Lo recordaré para la próxima vez.')
     asunto = 'Problema con Control SII %s' % __version__
-    cuerpo = ('Hola:\n\nTe envío un problema de Control SII %s.\n\n%s\n\nEl informe va adjunto (%s). Los NIF y los '
-              'nombres de las sociedades van tapados.\n' % (__version__, (desc or '').strip() or '(sin descripción)',
-                                                              os.path.basename(ruta)))
+    cuerpo = ('Hola:\n\nTe escribo por un problema con Control SII %s.\n\n%s\n\nVa adjunto el informe (%s). Los NIF, los '
+              'nombres de las sociedades, los correos y el usuario de Windows van tapados.\n'
+              % (__version__, (desc or '').strip() or '(sin descripción)', os.path.basename(ruta)))
     como = abrir_correo(para, asunto, cuerpo, ruta)
     if como == 'outlook':
         ui.ok('Abierto en Outlook con el informe adjunto: revísalo y pulsa Enviar.')

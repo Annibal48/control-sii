@@ -88,7 +88,7 @@ const TITULOS = {
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
   ayuda: ['Ayuda', 'Lo básico para usarlo'],
-  problema: ['Enviar un problema', 'Prepara un informe con los datos tapados y lo abre en tu correo'],
+  problema: ['Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú'],
   extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
 };
 const ESTADOS = {  // estado del motor -> [texto, clase del punto]
@@ -1260,7 +1260,13 @@ function formulario(s) {
   const caja = el('div', { class: 'tarjeta pregunta' });
   if (s.pregunta) caja.append(el('div', { class: 'pregunta-texto', text: s.pregunta }));
   const cancelarBtn = el('button', { class: 'btn2', onclick: cancelar }, 'Cancelar');
-  if (s.tipo === 'texto') {
+  if (s.tipo === 'texto' && s.largo) {  // un texto de varias líneas: Intro cambia de línea y Ctrl + Intro acepta
+    const c = el('textarea', { class: 'campo campo-largo', rows: '8', 'data-foco': true, 'aria-label': s.pregunta,
+      onkeydown: (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); responder(c.value); } } });
+    c.value = s.defecto;
+    caja.append(c, el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => responder(c.value) }, 'Aceptar'), cancelarBtn,
+      el('span', { class: 'nota' }, 'Intro cambia de línea; ', el('kbd', { text: 'Ctrl' }), ' + ', el('kbd', { text: 'Intro' }), ' acepta')));
+  } else if (s.tipo === 'texto') {
     const c = el('input', { class: 'campo', value: s.defecto, 'data-foco': true, 'aria-label': s.pregunta,
       onkeydown: (ev) => { if (ev.key === 'Enter') responder(c.value); } });
     caja.append(c, el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => responder(c.value) }, 'Aceptar'), cancelarBtn));

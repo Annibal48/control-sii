@@ -117,12 +117,56 @@ def test_flujo_con_preguntas_de_ida_y_vuelta(monkeypatch):
         vistas += 1
         if m['tipo'] == 'fin':
             break
-        if m['spec']['tipo'] == 'texto':
-            assert 'Prueba de ventana' in m['html'] and 'Texto de contexto' in m['html']
+        if m['spec']['tipo'] == 'texto':  # el título no se repite: la ventana ya lo pone en su cabecera
+            assert 'Prueba de ventana' not in m['html'] and 'Texto de contexto' in m['html']
         assert a.responder(respuestas[m['spec']['tipo']])
     assert m['estado'] == 'ok' and 'Hecho' in m['html']
     assert resultado == ['Ana', False, 1, [1, 2]]
     assert a._puente is None
+
+
+def test_pregunta_de_texto_largo(monkeypatch):
+    """«Enviar un problema» pide la descripción en un cuadro grande: la ventana lo sabe por 'largo', y la respuesta
+    conserva los saltos de línea."""
+    resultado = []
+    monkeypatch.setattr(A, '_flujos', lambda: {'problema': lambda: resultado.append(ui.preguntar('¿Qué ha pasado?', '', largo=True))})
+    a = _api()
+    assert a.flujo('problema') == {'ok': True}
+    m = _esperar(lambda: [x for x in a._ventana.mensajes('cs.flujo') if x['tipo'] == 'pregunta'])[0]
+    assert m['spec']['tipo'] == 'texto' and m['spec']['largo'] is True
+    assert a.responder('  Primera línea\nSegunda línea  ')
+    _esperar(lambda: resultado)
+    assert resultado == ['Primera línea\nSegunda línea']
+
+
+def test_el_titulo_del_flujo_no_se_repite(monkeypatch):
+    """La ventana ya enseña el título del flujo en su cabecera: el primero no se repite en la página, los siguientes sí
+    (como «Esto es lo que se enviará») y un paso («Paso 1 de 3») nunca se quita."""
+    def flujo():
+        ui.titulo('Enviar un problema', 'Subtítulo')
+        ui.texto('Contexto')
+        ui.preguntar('Uno', '')
+        ui.titulo('Esto es lo que se enviará')
+        ui.texto('Informe')
+        ui.preguntar('Dos', '')
+
+    def con_paso():
+        ui.paso(1, 3, 'La carpeta')
+        ui.preguntar('Tres', '')
+    preguntas = lambda a: [x for x in a._ventana.mensajes('cs.flujo') if x['tipo'] == 'pregunta']  # noqa: E731
+    monkeypatch.setattr(A, '_flujos', lambda: {'problema': flujo, 'programar': con_paso})
+    a = _api()
+    a.flujo('problema')
+    m = _esperar(lambda: preguntas(a))[0]
+    assert 'Enviar un problema' not in m['html'] and 'Subtítulo' not in m['html'] and 'Contexto' in m['html']
+    a.responder('x')
+    m = _esperar(lambda: preguntas(a)[1:])[0]
+    assert 'Esto es lo que se enviará' in m['html'] and 'Informe' in m['html']
+    a.responder('y')
+    b = _api()
+    b.flujo('programar')
+    assert 'Paso 1 de 3' in _esperar(lambda: preguntas(b))[0]['html']
+    b.responder('z')
 
 
 def test_cancelar_un_flujo(monkeypatch):

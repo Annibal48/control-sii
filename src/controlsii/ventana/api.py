@@ -92,6 +92,7 @@ class PuenteWeb:
         self.cancelado = False
         self.esperando = False
         self._cab = self._cab_pagina = self._ultima = ''
+        self._primer_titulo = True  # el primero lo enseña ya la ventana, en la cabecera de la pantalla
         self._aviso = 0.0
         self.consola = ui.consola_texto(ancho, _Bufer(self._al_escribir))
 
@@ -99,12 +100,17 @@ class PuenteWeb:
         return self.consola.file.getvalue()
 
     def pagina(self):
-        return self._cab_pagina + self._cuerpo()
+        """Lo pintado desde la última pregunta, sin las líneas en blanco del principio (la que separaba el primer título,
+        que la ventana ya pone en su cabecera, del texto se quedaría sola)."""
+        return re.sub(r'\A(?:[ \t]*\n)+', '', self._cab_pagina + self._cuerpo())
 
     def pagina_final(self):
         return self.pagina() if self._cuerpo().strip() else (self._ultima or self.pagina())
 
-    def cabecera(self, pintar):
+    def cabecera(self, pintar, titulo=None):
+        primero, self._primer_titulo = self._primer_titulo, False
+        if primero and titulo and not self._cuerpo().strip():
+            return  # el título del flujo ya está encima, en la cabecera de la ventana: no se repite
         c = ui.consola_texto(self.ancho)
         pintar(c)
         self._cab = c.file.getvalue()
@@ -147,8 +153,9 @@ class PuenteWeb:
         return r
 
     # ---- lo que llama ui
-    def preguntar(self, pregunta, defecto):
-        return str(self._preguntar({'tipo': 'texto', 'pregunta': pregunta, 'defecto': '' if defecto is None else str(defecto)}))
+    def preguntar(self, pregunta, defecto, largo=False):
+        return str(self._preguntar({'tipo': 'texto', 'pregunta': pregunta, 'defecto': '' if defecto is None else str(defecto),
+                                    'largo': bool(largo)}))
 
     def si_no(self, pregunta, defecto):
         return bool(self._preguntar({'tipo': 'si_no', 'pregunta': pregunta, 'defecto': bool(defecto)}))

@@ -101,7 +101,7 @@ def titulo(texto, subtitulo=None):
             c.print(Padding(_m(subtitulo, 'grey62'), (0, 0, 0, 2)))
     p = puente()
     if p is not None:
-        return p.cabecera(pintar)  # en un formulario, el título encabeza cada página hasta el siguiente
+        return p.cabecera(pintar, titulo=texto)  # en un formulario, el título encabeza cada página hasta el siguiente
     pintar(consola)
 
 
@@ -157,10 +157,11 @@ def campos(pares, ancho=None):
     consola.print(Padding(g, (0, 0, 0, 2)))
 
 
-def preguntar(pregunta, defecto=None):
+def preguntar(pregunta, defecto=None, largo=False):
+    """Una respuesta de texto. largo: puede ocupar varias líneas (en la ventana, un cuadro grande para escribir)."""
     p = puente()
     if p is not None:
-        return (p.preguntar(pregunta, defecto) or '').strip()
+        return ((p.preguntar(pregunta, defecto, largo=True) if largo else p.preguntar(pregunta, defecto)) or '').strip()
     r = Prompt.ask(Text('  ').append_text(_m(pregunta)), default=defecto, show_default=defecto not in (None, ''))
     return (r or '').strip()
 

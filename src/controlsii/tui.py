@@ -295,7 +295,7 @@ class Puente:
         la última página, que tiene el resultado."""
         return self.pagina() if self._cuerpo().strip() else (self._ultima or self.pagina())
 
-    def cabecera(self, pintar):
+    def cabecera(self, pintar, titulo=None):
         c = ui.consola_texto(self.ancho)
         pintar(c)
         self._cab = c.file.getvalue()
@@ -349,7 +349,7 @@ class Puente:
         return r
 
     # ---- lo que llama ui
-    def preguntar(self, pregunta, defecto):
+    def preguntar(self, pregunta, defecto, largo=False):  # largo: en la pantalla de consola, una línea basta
         return self._preguntar({'tipo': 'texto', 'pregunta': pregunta, 'defecto': '' if defecto is None else str(defecto)})
 
     def si_no(self, pregunta, defecto):
