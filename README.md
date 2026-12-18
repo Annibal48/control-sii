@@ -6,12 +6,14 @@
 
 **Descarga de Hacienda los libros del SII de tus sociedades y los cuadra con tu contabilidad.**
 
+Todo se trabaja en tu ordenador: **ni tus facturas ni tus certificados salen de él**.
+
 [![Tests](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml/badge.svg)](https://github.com/alvarovillasclaras/control-sii/actions/workflows/tests.yml)
 [![Versión](https://img.shields.io/github/v/release/alvarovillasclaras/control-sii?label=versi%C3%B3n&color=1f4e79)](https://github.com/alvarovillasclaras/control-sii/releases/latest)
 [![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-1f4e79)](#qué-necesitas)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-1f4e79)](LICENSE)
 
-[Instalación](#instalación-2-minutos) · [Uso](#uso) · [Preguntas frecuentes](#preguntas-frecuentes) · [Para técnicos](#para-técnicos)
+[Instalación](#instalación-2-minutos) · [Uso](#uso) · [Tus datos](#tus-datos-no-salen-de-tu-ordenador) · [Preguntas frecuentes](#preguntas-frecuentes) · [Para técnicos](#para-técnicos)
 
 <img src="docs/capturas/inicio.png" alt="Inicio de Control SII: una tira de doce meses por sociedad con lo que ya está descargado, la última descarga y la descarga automática" width="100%">
 
@@ -38,6 +40,16 @@ En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes
 
 Todo esto es posible gracias a los servicios que la **Agencia Tributaria (AEAT)** pone a disposición de los contribuyentes en su sede electrónica para el [Suministro Inmediato de Información (SII)](https://sede.agenciatributaria.gob.es/Sede/iva/suministro-inmediato-informacion.html): la exportación de los libros registro y el servicio web de consulta de las facturas que los proveedores han declarado. Control SII solo los usa para consultar, con el certificado de cada sociedad. No es una herramienta oficial de la AEAT ni está respaldada por ella.
 
+## Tus datos no salen de tu ordenador
+
+> **Todo se trabaja en local.** Tus facturas, tus libros de IVA, los Excel y tus certificados se quedan en tu ordenador. Control SII no tiene servidor, ni cuentas, ni nube: no envía tus datos a nadie, tampoco a quien lo ha hecho.
+
+- **Facturas y libros de IVA**: las facturas bajan de Hacienda directamente a tu carpeta, y ahí mismo se comparan con tu libro de IVA. No se suben a ningún sitio.
+- **Certificados**: Windows los usa para identificarte ante la AEAT, igual que cuando entras en su sede electrónica con el navegador. Control SII nunca lee, copia ni guarda la clave privada.
+- **Con quién se conecta**: con la AEAT, para pedir tus propios libros, y con GitHub, para ver si hay una versión nueva. Al instalar o actualizar baja también el propio programa y lo que necesita para funcionar (Python y sus librerías). Nunca manda tus facturas ni tus certificados.
+- **Si trabajas en equipo**: los datos van a la carpeta compartida que elijas (por ejemplo, la de SharePoint o Teams de tu empresa), y a ningún otro sitio.
+- **Si algo falla**: «Enviar un problema» prepara un informe con los datos tapados y lo abre en tu correo. Solo sale si tú lo envías.
+
 ## En qué se diferencia
 
 Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEAT: son módulos de un ERP concreto (como los de [Odoo](https://github.com/OCA/l10n-spain) o Tryton) o librerías para programadores en Python, PHP, .NET o Node. Control SII hace el camino contrario: **consulta lo que Hacienda tiene registrado y lo compara con tu contabilidad**.
@@ -51,7 +63,7 @@ Casi todo el software libre sobre el SII sirve para **enviar** facturas a la AEA
 | **Varias sociedades** | Las del ERP, cada una con su configuración | Todas a la vez, con consolidado y cruce intragrupo |
 | **Riesgo al probarlo** | Puede presentar o modificar registros | Ninguno: solo consulta |
 
-Hay también servicios de pago que cotejan con la AEAT, normalmente como parte de una plataforma de envío al SII en la nube. Control SII es gratuito, se ejecuta en tu ordenador (los datos y los certificados no salen de él) y no envía nada, así que complementa al programa con el que ya presentas.
+Hay también servicios de pago que cotejan con la AEAT, normalmente como parte de una plataforma de envío al SII en la nube. Control SII es gratuito, se ejecuta en tu ordenador ([los datos y los certificados no salen de él](#tus-datos-no-salen-de-tu-ordenador)) y no envía nada, así que complementa al programa con el que ya presentas.
 
 ## Instalación (2 minutos)
 
@@ -215,6 +227,13 @@ Control SII\
 ## Preguntas frecuentes
 
 <details>
+<summary><b>¿Mis facturas o mis certificados salen del ordenador?</b></summary>
+
+No. Todo se trabaja en local: las facturas bajan de Hacienda a tu carpeta y ahí se quedan, y los certificados los usa Windows sin que el programa lea, copie ni guarde su clave privada. Control SII no tiene servidor ni nube, y solo se conecta con la AEAT y con GitHub (para las versiones nuevas). Lo tienes explicado en [Tus datos no salen de tu ordenador](#tus-datos-no-salen-de-tu-ordenador).
+
+</details>
+
+<details>
 <summary><b>Algo no funciona y no sé por qué</b></summary>
 
 Elige **Enviar un problema** en el menú. Te pide que cuentes qué ha pasado y prepara un informe con la versión, el Windows, el último error y el registro de la última descarga, con los NIF, los nombres de las sociedades, los correos y tu usuario de Windows tapados. Te lo enseña entero y lo abre en tu correo (en Outlook, con el informe adjunto) para que lo envíes tú: nada se manda solo. La dirección se puede cambiar al enviarlo y se recuerda.
@@ -289,6 +308,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 
 ### Seguridad
 
+- Nada sale del ordenador: no hay servidor propio, cuentas ni telemetría. El programa solo se conecta con la AEAT (las consultas, con el certificado de cada sociedad) y con la API de GitHub (la versión nueva). El instalador baja además el programa de GitHub y, si faltan, uv (astral.sh), Python y sus librerías (PyPI). Las facturas, los libros y los Excel solo se escriben en tu disco o en la carpeta compartida que elijas.
 - Con la AEAT solo hay consultas: no existe código para presentar ni anular nada. La validación TLS del servidor es la normal de Windows.
 - La clave privada de los certificados nunca se lee, se copia ni se guarda: Windows la usa para la conexión.
 - Las versiones nuevas se buscan por el número fijo del repositorio en GitHub, no por el nombre de la cuenta: si la cuenta cambia de nombre y otra persona registra el antiguo, no se instala nada suyo.
