@@ -20,9 +20,6 @@ MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', '
 ESTADOS = OrderedDict([('correcta', 'Correctas'), ('aceptadaconerrores', 'Aceptadas con errores'), ('anulada', 'Anuladas')])
 CUADRES = ['Contrastada', 'Parcialmente contrastada', 'No contrastada', 'En proceso de contraste', 'No contrastable']
 
-_CACHE = {}
-
-
 def _num(v):
     try:
         return float(v) if v not in ('', None) else 0.0
@@ -31,16 +28,10 @@ def _num(v):
 
 
 def facturas(dir_cons, libro):
-    """Las facturas de un libro del consolidado con lo que necesitan las estadísticas (se leen una vez mientras no
-    cambie el CSV). libro: 'emitidas' o 'recibidas'."""
+    """Las facturas de un libro del consolidado con lo que necesitan las estadísticas, leídas del CSV entero. La
+    ventana las saca del índice local (indice.para_estadisticas, con los mismos campos) solo del periodo que se pide;
+    esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
     ruta = os.path.join(dir_cons, X.FICHEROS[libro][0])
-    try:
-        marca = os.path.getmtime(ruta)
-    except OSError:
-        return []
-    c = _CACHE.get(ruta)
-    if c and c[0] == marca:
-        return c[1]
     cab, ix, filas = X._leer(ruta)
     out = []
     for f in filas:
@@ -64,7 +55,6 @@ def facturas(dir_cons, libro):
             r['deducible'] = _num(deducible) if deducible != '' else r['cuota'] + r['isp']
             r['registro'] = X._fecha_iso(g('Fecha_Registro_Contable'))
         out.append(r)
-    _CACHE[ruta] = (marca, out)
     return out
 
 

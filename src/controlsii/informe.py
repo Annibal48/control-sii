@@ -2,11 +2,14 @@
 import json
 import os
 from collections import Counter, OrderedDict, defaultdict
+from copy import copy
 from datetime import date
 
 from openpyxl import Workbook
+from openpyxl.cell import Cell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.worksheet import Worksheet
 
 from controlsii import config as C
 
@@ -37,24 +40,43 @@ def _f(size=9, bold=False, italic=False, color=TINTA):
     return Font(name=FUENTE, size=size, bold=bold, italic=italic, color=color)
 
 
+def _estilo(ws, font=None, fill=None, border=None, alignment=None, number_format=None):
+    """Un estilo ya registrado en el libro, para dárselo a muchas celdas (_celda) sin repetir el trabajo en cada una."""
+    c = Cell(ws, row=1, column=1)
+    for k, v in (('font', font), ('fill', fill), ('border', border), ('alignment', alignment),
+                 ('number_format', number_format)):
+        if v is not None:
+            setattr(c, k, v)
+    return c._style
+
+
+def _celda(ws, valor, estilo=None, texto=True):
+    """Celda para ws.append, con un estilo de _estilo. Vale en un libro normal y en uno que se escribe en flujo
+    (write_only). Con texto=True, lo que empieza por «=» se guarda como texto: un dato de la AEAT, de un proveedor o del
+    libro contable nunca se convierte en fórmula."""
+    c = Cell(ws, row=1, column=1, value=valor, style_array=copy(estilo) if estilo is not None else None)
+    if texto and isinstance(valor, str) and valor.startswith('='):
+        c.data_type = 's'
+    return c
+
+
 def _titulo(ws, titulo, subtitulo, unidades):
-    """Bloque de título en B2:B4, columna A y fila 1 de margen, sin rejilla."""
+    """Bloque de título en B2:B4, columna A y fila 1 de margen, sin rejilla. Escribe las filas 1 a 5 una tras otra,
+    así que vale también en un libro que se escribe en flujo (write_only), donde lo que es de la hoja (rejilla, anchos,
+    alturas, paneles) tiene que fijarse antes de la primera fila."""
     ws.sheet_view.showGridLines = False
     ws.column_dimensions['A'].width = 2
     ws.row_dimensions[1].height = 8
-    ws['B2'] = titulo
-    ws['B2'].font = _f(14, bold=True, color=NAVY)
-    if subtitulo:
-        ws['B3'] = subtitulo
-        ws['B3'].font = _f(10, color=GRIS)
-    if unidades:
-        ws['B4'] = unidades
-        ws['B4'].font = _f(9, color=GRIS)
+    ws.append([])
+    for texto, fuente in ((titulo, _f(14, bold=True, color=NAVY)), (subtitulo, _f(10, color=GRIS)),
+                          (unidades, _f(9, color=GRIS))):
+        ws.append([None, _celda(ws, texto, _estilo(ws, font=fuente))] if texto else [])
+    ws.append([])
 
 
 def _impresion(ws, ultima_col, fila_cab):
     ws.page_setup.orientation = 'landscape' if ultima_col > 8 else 'portrait'
-    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.paperSize = Worksheet.PAPERSIZE_A4
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.print_options.horizontalCentered = True
@@ -70,54 +92,52 @@ def _impresion(ws, ultima_col, fila_cab):
 def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=None, unidades=None, total=None,
           rotulo=None, colores=None):
     """Tabla con cabecera en la fila 6 y datos desde la columna B. total: columnas (desde 0) que se suman en una
-    fila final de total, con fórmula."""
+    fila final de total, con fórmula. Escribe fila a fila: vale en un libro normal y en uno que se escribe en flujo
+    (write_only), y filas puede ser un generador, sin tenerlas todas en memoria."""
     ws = wb.create_sheet(titulo)
-    _titulo(ws, rotulo or titulo, nota, unidades)
     formatos = formatos or {}
     c0, r0 = 2, FILA_CAB
-    for j, c in enumerate(cab):
-        cel = ws.cell(r0, c0 + j, c)
-        cel.font = _f(bold=True, color=NAVY)
-        cel.fill = BANDA
-        cel.border = Border(bottom=REGLA)
-        cel.alignment = Alignment(vertical='bottom', wrap_text=True,
-                                  horizontal='right' if j in formatos and formatos[j] != FMT_FECHA else 'left')
+    # lo que es de la hoja va antes de la primera fila (en un libro write_only, después ya no se puede)
+    for j, a in enumerate(anchos):
+        ws.column_dimensions[get_column_letter(c0 + j)].width = a
+    ws.freeze_panes = '%s%d' % (get_column_letter(c0 + 1), r0 + 1)
     ws.row_dimensions[r0].height = 26
+    _impresion(ws, len(cab) + 1, r0)
+    _titulo(ws, rotulo or titulo, nota, unidades)
+    ws.append([None] + [_celda(ws, c, _estilo(ws, _f(bold=True, color=NAVY), BANDA, Border(bottom=REGLA), Alignment(
+        vertical='bottom', wrap_text=True, horizontal='right' if j in formatos and formatos[j] != FMT_FECHA else 'left')))
+        for j, c in enumerate(cab)])
     cuerpo = _f()
-    for i, f in enumerate(filas, r0 + 1):
-        for j, v in enumerate(f):
-            cel = ws.cell(i, c0 + j, v)
-            if isinstance(v, str) and v.startswith('='):
-                cel.data_type = 's'  # dato de la AEAT, de un proveedor o del libro: texto, nunca fórmula
-            cel.font = cuerpo
-            fm = formatos.get(j)
-            if fm:
-                cel.number_format = fm
-                cel.alignment = Alignment(horizontal='right' if fm != FMT_FECHA else 'left')
+
+    def estilo(j, fill=None):
+        fm = formatos.get(j)
+        return _estilo(ws, cuerpo, fill, number_format=fm,
+                       alignment=Alignment(horizontal='right' if fm != FMT_FECHA else 'left') if fm else None)
+    estilos, con_color = [estilo(j) for j in range(len(cab))], {}
+    n = 0
+    for f in filas:
+        n += 1
+        fila = [None] + [_celda(ws, v, estilos[j] if j < len(estilos) else estilos[-1]) for j, v in enumerate(f)]
         if col_estado is not None:
             color = (colores or COLORES).get(f[col_estado])
             if color:
-                ws.cell(i, c0 + col_estado).fill = PatternFill('solid', fgColor=color)
-    ult = r0 + len(filas)
-    if total and filas:
-        rt = ult + 1
+                if color not in con_color:
+                    con_color[color] = estilo(col_estado, PatternFill('solid', fgColor=color))
+                fila[1 + col_estado] = _celda(ws, f[col_estado], con_color[color])
+        ws.append(fila)
+    ult = r0 + n
+    if total and n:
+        pie = [None]
         for j in range(len(cab)):
-            cel = ws.cell(rt, c0 + j)
-            cel.font = _f(bold=True, color=NAVY)
-            cel.fill = ARENA
-            cel.border = Border(top=REGLA, bottom=Side(style='double', color=NAVY))
-            if j in total:
-                col = get_column_letter(c0 + j)
-                cel.value = '=SUBTOTAL(9,%s%d:%s%d)' % (col, r0 + 1, col, ult)
-                cel.number_format = formatos.get(j, FMT_NUM)
-                cel.alignment = Alignment(horizontal='right')
-        ws.cell(rt, c0, 'Total')
-    for j, a in enumerate(anchos):
-        ws.column_dimensions[get_column_letter(c0 + j)].width = a
-    ws.freeze_panes = ws.cell(r0 + 1, c0 + 1)
-    if filas:
-        ws.auto_filter.ref = '%s:%s' % (ws.cell(r0, c0).coordinate, ws.cell(ult, c0 + len(cab) - 1).coordinate)
-    _impresion(ws, len(cab) + 1, r0)
+            col = get_column_letter(c0 + j)
+            st = _estilo(ws, _f(bold=True, color=NAVY), ARENA, Border(top=REGLA, bottom=Side(style='double', color=NAVY)),
+                         Alignment(horizontal='right') if j in total else None,
+                         formatos.get(j, FMT_NUM) if j in total else None)
+            valor = 'Total' if j == 0 else ('=SUBTOTAL(9,%s%d:%s%d)' % (col, r0 + 1, col, ult) if j in total else None)
+            pie.append(_celda(ws, valor, st, texto=False))
+        ws.append(pie)
+    if n:
+        ws.auto_filter.ref = 'B%d:%s%d' % (r0, get_column_letter(c0 + len(cab) - 1), ult)
     return ws
 
 
@@ -229,13 +249,34 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
     guardar_libro(wb, ruta)
 
 
-def guardar_libro(wb, ruta):
+def guardar_libro(wb, ruta, otro_nombre=None):
     """Guarda el Excel de una vez: primero en un temporal que OneDrive no sube y luego en su sitio. En una carpeta
-    compartida nadie ve un informe a medias. Si el de ese nombre está abierto en Excel, PermissionError."""
+    compartida nadie ve un informe a medias. Si el de ese nombre está abierto en Excel: con otro_nombre (función que
+    da otra ruta), lo deja con ese nombre; si no, PermissionError. Guarda una sola vez, como exige un libro que se
+    escribe en flujo (write_only). Devuelve la ruta donde ha quedado."""
     os.makedirs(os.path.dirname(ruta), exist_ok=True)
     tmp = C.tmp_junto(ruta)
     wb.save(tmp)
-    C.reemplazar(tmp, ruta, intentos=3)
+    try:
+        C.reemplazar(tmp, ruta, intentos=3, conservar=otro_nombre is not None)
+        return ruta
+    except PermissionError:
+        if otro_nombre is None:
+            raise
+    otra = otro_nombre(ruta)
+    C.reemplazar(tmp, otra, intentos=3)
+    return otra
+
+
+def descartar_libro(wb):
+    """Cierra sin guardar un libro que se escribe en flujo (write_only) y borra sus temporales. Si no se cierra, al
+    liberarlo intenta terminar de escribir en ficheros ya cerrados."""
+    for ws in getattr(wb, 'worksheets', []):
+        try:
+            ws.close()
+            os.remove(ws._writer.out)
+        except Exception:  # noqa: BLE001 (ya cerrada, o el temporal ya no está)
+            pass
 
 
 def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):

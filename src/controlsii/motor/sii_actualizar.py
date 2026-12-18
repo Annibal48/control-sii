@@ -4,6 +4,8 @@
   python3 sii_actualizar.py periodos  --base <copia de '01. Descargas AEAT'> --nif B00000001 [--hoy AAAA-MM-DD]
   python3 sii_actualizar.py aplicar   --base <copia> --descarga <SII_descarga_*.json> --out <salida>
                                        [--conclusiones conclusiones.txt] [--sin-consolidado] [--hoy AAAA-MM-DD]
+                                       [--consolidado-al-final]
+  python3 sii_actualizar.py consolidar --base <copia> --out <salida> [--publicar]   (tras aplicar --consolidado-al-final)
   python3 sii_actualizar.py conclusiones --xlsx <libro generado> --txt conclusiones.txt
 
 'base' es una copia local de la carpeta 01. Descargas AEAT con, al menos: SII_control_descargas.csv,
@@ -288,7 +290,13 @@ def cmd_aplicar(args):
     met['control'] = {'recibidas': resumen_sociedad(ctl_nif, LIBRO_R), 'emitidas': resumen_sociedad(ctl_nif, LIBRO_E)}
 
     # consolidado
-    if not args.sin_consolidado:
+    if not args.sin_consolidado and args.consolidado_al_final:
+        # la descarga reescribe los CSV consolidados una sola vez, al terminar (comando consolidar): aquí solo se
+        # dejan preparadas las filas de esta sociedad
+        nuevos = CONS.nuevas_filas(nif, nombre, cab_r, filas_r, cab_e, filas_e)
+        CONS.guardar_pendiente(out, nif, nuevos)
+        informe['consolidado'] = {k: {'sociedad_despues': len(v), 'pendiente': True} for k, v in nuevos.items()}
+    elif not args.sin_consolidado:
         dcons = os.path.join(args.base, CD)
         res = CONS.actualizar_csvs(dcons, nif, nombre, cab_r, filas_r, cab_e, filas_e, os.path.join(out, CD))
         informe['consolidado'] = {k: {'filas_antes': v[0], 'filas_despues': v[1], 'sociedad_antes': v[2], 'sociedad_despues': v[3]}
@@ -312,7 +320,8 @@ def cmd_aplicar(args):
 
 
 def _excel_consolidado(dir_csv, out, socs, soc_cab, ctl, ctl_cab, hoy_txt, nota):
-    datos = {k: leer_csv(os.path.join(dir_csv, fn)) for k, fn in CONS.FICHEROS.items()}
+    # las rutas, no las filas: el Excel lee los CSV en flujo y no los carga en memoria
+    datos = {k: (os.path.join(dir_csv, fn), CONS.CABECERAS[k]) for k, fn in CONS.FICHEROS.items()}
     cerr = sorted({srow[3] for srow in socs if srow[3]})
     cobertura = ('sociedades cerradas hasta %s (según SII_Sociedades.csv). %s. Los periodos Parciales '
                  'deben volver a descargarse tras el día 16 del mes siguiente.' % (', '.join(cerr) if cerr else '-', nota))
@@ -342,6 +351,35 @@ def publicar(out, base, ficheros):
             except OSError:
                 pass
     return fallos
+
+
+def cmd_consolidar(args):
+    """El final de la descarga: reescribe una sola vez los 4 CSV de CONSOLIDADO con las filas que han dejado preparadas
+    las sociedades descargadas (aplicar --consolidado-al-final), los publica y regenera SII_Consolidado.xlsx a partir de
+    esos CSV nuevos (aunque alguno no se haya podido copiar por estar abierto). Imprime un JSON con lo hecho."""
+    h = hoy(args)
+    hoy_txt = h.strftime('%d/%m/%Y')
+    pend = CONS.pendientes(args.out)
+    res = OrderedDict(sociedades=list(pend), ficheros=[], no_copiados=[])
+    if pend:
+        dir_csv = os.path.join(args.out, CD)
+        filas = CONS.fusionar(os.path.join(args.base, CD), pend, dir_csv)
+        res['filas'] = {k: {'antes': a, 'despues': d} for k, (a, d) in filas.items()}
+        csvs = [os.path.join(CD, fn) for fn in CONS.FICHEROS.values()]
+        res['ficheros'] += csvs
+        if args.publicar:
+            res['no_copiados'] += publicar(args.out, args.base, csvs)
+        try:  # los CSV ya están al día: si el Excel falla, se dice, pero no se deshace lo anterior
+            soc_cab, socs = cargar_sociedades(args.base)
+            ctl_cab, ctl = leer_csv(os.path.join(args.base, 'SII_control_descargas.csv'))
+            n_c = _excel_consolidado(dir_csv, args.out, socs, soc_cab, ctl, ctl_cab or CAB_CTL, hoy_txt,
+                                     'Actualizado el %s' % hoy_txt)
+            res['ficheros'].append(n_c)
+            if args.publicar:
+                res['no_copiados'] += publicar(args.out, args.base, [n_c])
+        except Exception as e:  # noqa: BLE001
+            res['error_excel'] = '%s: %s' % (type(e).__name__, str(e)[:300])
+    print(json.dumps(res, ensure_ascii=True))
 
 
 def cmd_consolidado(args):
@@ -388,17 +426,22 @@ def main():
     b = sp.add_parser('aplicar'); b.add_argument('--base', required=True); b.add_argument('--descarga', required=True)
     b.add_argument('--out', required=True); b.add_argument('--conclusiones'); b.add_argument('--sin-consolidado', action='store_true')
     b.add_argument('--sin-excel-consolidado', action='store_true', help='actualiza los CSV de CONSOLIDADO pero no el Excel')
+    b.add_argument('--consolidado-al-final', action='store_true',
+                   help='no toca CONSOLIDADO: deja las filas de la sociedad para el comando consolidar')
     b.add_argument('--publicar', action='store_true', help='copia lo generado en --out a su sitio en --base')
     b.add_argument('--silencioso', action='store_true'); b.add_argument('--hoy')
     c = sp.add_parser('conclusiones'); c.add_argument('--xlsx', required=True); c.add_argument('--txt', required=True)
     e = sp.add_parser('consolidado'); e.add_argument('--base', required=True); e.add_argument('--out', required=True)
     e.add_argument('--publicar', action='store_true'); e.add_argument('--hoy')
+    g = sp.add_parser('consolidar', help='al final de la descarga: los CSV de CONSOLIDADO de una vez y el Excel')
+    g.add_argument('--base', required=True); g.add_argument('--out', required=True)
+    g.add_argument('--publicar', action='store_true'); g.add_argument('--hoy')
     args = ap.parse_args()
     global CD
     if getattr(args, 'base', None):
         CD = carpeta_consolidado(args.base)
     {'periodos': cmd_periodos, 'aplicar': cmd_aplicar, 'conclusiones': cmd_conclusiones,
-     'consolidado': cmd_consolidado}[args.cmd](args)
+     'consolidado': cmd_consolidado, 'consolidar': cmd_consolidar}[args.cmd](args)
 
 
 if __name__ == '__main__':

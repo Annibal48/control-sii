@@ -420,7 +420,8 @@ try {
     [IO.File]::WriteAllText($fdesc, ($payload | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
 
     # 3. aplicar
-    $a = @('aplicar', '--base', $Base, '--descarga', $fdesc, '--out', $Out, '--sin-excel-consolidado', '--publicar', '--silencioso')
+    # el consolidado no se toca aqui: se reescribe una sola vez al final, con todas las sociedades (consolidar)
+    $a = @('aplicar', '--base', $Base, '--descarga', $fdesc, '--out', $Out, '--consolidado-al-final', '--publicar', '--silencioso')
     if ($Hoy) { $a += @('--hoy', $Hoy) }
     $r = Invoke-Py $a
     if ($r.Codigo -ne 0) {
@@ -449,10 +450,10 @@ try {
     $resumen.sociedades += $item
   }
 
-  # 4. Excel consolidado, una sola vez
+  # 4. Consolidado, una sola vez para todas las sociedades descargadas: sus 4 CSV y el Excel
   Send-Evento 'consolidado' @{}
   if (@($resumen.sociedades | Where-Object { @($_.periodos).Count -gt 0 }).Count -gt 0) {
-    $a = @('consolidado', '--base', $Base, '--out', $Out, '--publicar')
+    $a = @('consolidar', '--base', $Base, '--out', $Out, '--publicar')
     if ($Hoy) { $a += @('--hoy', $Hoy) }
     $r = Invoke-Py $a
     if ($r.Codigo -ne 0) {
@@ -460,10 +461,17 @@ try {
       Write-Log "CONSOLIDADO: ERROR $($r.Error)"
     } else {
       $c = $r.Salida | ConvertFrom-Json
-      if (@($c.no_copiados).Count -gt 0) {
-        $resumen.consolidado = "No se ha podido copiar SII_Consolidado.xlsx (abierto?). Queda en $Out"; $resumen.errores++
-        Write-Log "CONSOLIDADO: no se ha podido copiar (abierto en Excel?)"
-      } else { $resumen.consolidado = 'OK'; Write-Log 'CONSOLIDADO: SII_Consolidado.xlsx regenerado' }
+      $noCopiados = @($c.no_copiados | ForEach-Object { Split-Path $_.fichero -Leaf })
+      if ($c.error_excel) {
+        $resumen.consolidado = "Los CSV estan al dia, pero SII_Consolidado.xlsx ha fallado: $($c.error_excel)"; $resumen.errores++
+        Write-Log "CONSOLIDADO: ERROR en el Excel $($c.error_excel)"
+      } elseif ($noCopiados.Count -gt 0) {
+        $resumen.consolidado = "No se ha podido copiar $($noCopiados -join ', ') (abierto?). Queda en $Out"; $resumen.errores++
+        Write-Log ("CONSOLIDADO: no se ha podido copiar (abierto en Excel?): {0}" -f ($noCopiados -join ', '))
+      } else {
+        $resumen.consolidado = 'OK'
+        Write-Log ("CONSOLIDADO: CSV y SII_Consolidado.xlsx al dia ({0} sociedades)" -f @($c.sociedades).Count)
+      }
     }
   } else { $resumen.consolidado = 'Sin cambios' }
 }

@@ -476,7 +476,7 @@ function vistaDescarga() {
   const d = estado.descarga;
   const actual = d.corriendo && d.actual ? d.filas.get(d.actual) : null;
   const cab = !d.corriendo ? (d.fin ? (d.ok === false ? 'Terminada con problemas' : 'Terminada') : 'Lista para empezar')
-    : d.consolidando ? 'Creando el Excel consolidado'
+    : d.consolidando ? 'Creando el consolidado'
     : actual ? actual.nombre
     : d.espera ? 'Esperando a que estén los certificados' : 'Preparando la descarga';
   const va = d.corriendo && !d.consolidando ? d.i : d.hechas;  // la sociedad que va; al final, las hechas

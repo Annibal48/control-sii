@@ -157,30 +157,59 @@ def _leer(ruta):
     return cab, {c: i for i, c in enumerate(cab)}, filas[1:]
 
 
+def _filas(ruta):
+    """Las filas de un CSV del consolidado, cabecera incluida, leídas en flujo: sin cargar el fichero en memoria."""
+    if not os.path.isfile(ruta):
+        return
+    with open(ruta, encoding='utf-8-sig', newline='') as f:
+        yield from csv.reader(f, delimiter=';')
+
+
+def abrir_csv(ruta):
+    """(cabecera, índice por nombre, iterador de las filas) de un CSV del consolidado leído en flujo."""
+    filas = _filas(ruta)
+    cab = next(filas, None) or []
+    return cab, {c: i for i, c in enumerate(cab)}, filas
+
+
+def firma(ruta):
+    """(fecha de modificación, tamaño) de un fichero, o None si no existe: para saber si ha cambiado."""
+    try:
+        st = os.stat(ruta)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 def control(dir_cons):
     """{NIF: fila de SII_Sociedades.csv como diccionario}: hasta qué mes está descargado cada libro."""
     cab, ix, filas = _leer(os.path.join(dir_cons, 'SII_Sociedades.csv'))
     return {f[ix['NIF']]: {c: (f[i] if i < len(f) else '') for c, i in ix.items()} for f in filas if f}
 
 
-def filtrar(cab, ix, filas, op):
-    """Las filas que cumplen los filtros de op (ver extraer)."""
+def criterio(cab, ix, op):
+    """Función que dice si una fila cumple los filtros de op (ver extraer)."""
     nifs = set(op['nifs']) if op.get('nifs') else None
     q = _plano(op.get('contraparte'))
     b = _plano(op.get('busca'))  # la búsqueda de la ventana: nº de factura, NIF o nombre
-    out = []
-    for f in filas:
-        if len(f) < len(cab) or (nifs is not None and f[ix['NIF_Titular']] not in nifs):
-            continue
+    n = len(cab)
+
+    def cumple(f):
+        if len(f) < n or (nifs is not None and f[ix['NIF_Titular']] not in nifs):
+            return False
         d = fecha_de(f, ix, op['por'])
         if d is None or not op['desde'] <= d <= op['hasta']:
-            continue
+            return False
         if q and q not in _plano(f[ix['Contraparte_ID']]) and q not in _plano(f[ix['Contraparte_Nombre']]):
-            continue
-        if b and b not in _plano(f[ix['Num_Factura']] + ' ' + f[ix['Contraparte_ID']] + ' ' + f[ix['Contraparte_Nombre']]):
-            continue
-        out.append(f)
-    return out
+            return False
+        return not b or b in _plano(f[ix['Num_Factura']] + ' ' + f[ix['Contraparte_ID']] + ' ' + f[ix['Contraparte_Nombre']])
+    return cumple
+
+
+def filtrar(cab, ix, filas, op):
+    """Las filas que cumplen los filtros de op (ver extraer)."""
+    cumple = criterio(cab, ix, op)
+    return [f for f in filas if cumple(f)]
 
 
 def _valor(v, tipo):
@@ -195,10 +224,9 @@ def _valor(v, tipo):
     return v
 
 
-def _tabla(ix, filas, columnas):
-    cols = [c for c in columnas if c[0] in ix]
-    datos = [[_valor(f[ix[c[0]]], c[2]) for c in cols] for f in filas]
-    return cols, datos
+def _tabla(ix, filas, cols):
+    """Los valores para el Excel de las columnas cols de cada fila, en flujo."""
+    return ([_valor(f[ix[c[0]]], c[2]) for c in cols] for f in filas)
 
 
 # ------------------------------------------------------------------ avisos de cobertura
@@ -246,8 +274,11 @@ def _formatos(cols):
 
 
 def _procedencia(wb, op, resumen, avs, cfg, ctl):
-    ws = wb.active
-    ws.title = 'Procedencia'
+    """La primera hoja: qué se pidió, de qué descarga sale y qué puede faltar. Escrita fila a fila (libro write_only)."""
+    ws = wb.create_sheet('Procedencia')
+    ws.column_dimensions['B'].width = 30
+    ws.column_dimensions['C'].width = 90
+    INF._impresion(ws, 3, 6)
     INF._titulo(ws, 'Facturas del SII · %s a %s' % (op['texto_desde'], op['texto_hasta']),
                 'Extracción de lo descargado de la sede de la AEAT (libros registro del SII, solo consulta)',
                 'Importes en euros')
@@ -268,108 +299,122 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
         ('Generado', datetime.now().strftime('%d/%m/%Y %H:%M')),
         ('Programa', 'Control SII %s' % __version__),
     ]
-    r = 6
+    gris = INF._estilo(ws, INF._f(color=INF.GRIS))
+    alineado = Alignment(wrap_text=True, vertical='top', horizontal='left')
+    texto = INF._estilo(ws, INF._f(), alignment=alineado)
+    fecha = INF._estilo(ws, INF._f(), alignment=alineado, number_format=INF.FMT_FECHA)
     for k, v in filas:
-        ws.cell(r, 2, k).font = INF._f(color=INF.GRIS)
-        c = ws.cell(r, 3, v)
-        c.font = INF._f()
-        c.alignment = Alignment(wrap_text=True, vertical='top', horizontal='left')
-        if isinstance(v, date):
-            c.number_format = INF.FMT_FECHA
-        elif isinstance(v, str) and v.startswith('='):
-            c.data_type = 's'
-        r += 1
-    r += 1
-    ws.cell(r, 2, 'Qué puede faltar').font = INF._f(10, bold=True, color=INF.NAVY)
-    r += 1
+        ws.append([None, INF._celda(ws, k, gris), INF._celda(ws, v, fecha if isinstance(v, date) else texto)])
+    ws.append([])
+    ws.append([None, INF._celda(ws, 'Qué puede faltar', INF._estilo(ws, INF._f(10, bold=True, color=INF.NAVY)))])
+    aviso = INF._estilo(ws, INF._f(), alignment=Alignment(wrap_text=False))
     for a in avs or ['Nada: todo lo pedido está descargado y cerrado.']:
-        c = ws.cell(r, 2, a)
-        c.font = INF._f()
-        c.alignment = Alignment(wrap_text=False)
-        r += 1
-    r += 1
-    ws.cell(r, 2, 'Las cifras son las registradas en el SII; no tienen por qué coincidir con lo declarado en los '
-                  'modelos de IVA (prorratas, regularizaciones, operaciones no deducibles…).').font = INF._f(color=INF.GRIS)
-    ws.column_dimensions['B'].width = 30
-    ws.column_dimensions['C'].width = 90
-    INF._impresion(ws, 3, 6)
+        ws.append([None, INF._celda(ws, a, aviso)])
+    ws.append([])
+    ws.append([None, INF._celda(ws, 'Las cifras son las registradas en el SII; no tienen por qué coincidir con lo '
+                                    'declarado en los modelos de IVA (prorratas, regularizaciones, operaciones no '
+                                    'deducibles…).', gris)])
+
+
+def _con_hora(ruta):
+    """El mismo nombre con la hora: para cuando el de ese nombre está abierto en Excel."""
+    base, ext = os.path.splitext(ruta)
+    return '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
 
 
 def extraer(cfg, op, ruta=None, al_paso=None):
     """Escribe el Excel. op: nifs (lista o None = todas), libros (ambos|emitidas|recibidas), por
     (periodo|expedicion|presentacion), desde y hasta (date), texto_desde y texto_hasta (como los escribió el usuario),
-    contraparte (texto o ''), desglose (bool). Devuelve (ruta del Excel o None si no hay facturas, resumen, avisos)."""
+    contraparte (texto o ''), desglose (bool). Devuelve (ruta del Excel o None si no hay facturas, resumen, avisos).
+
+    Lee los CSV en flujo dos veces, una para contar y sumar y otra para escribir, y escribe el Excel fila a fila
+    (write_only): la memoria no crece con el número de facturas."""
     dir_cons = carpeta_consolidado(cfg)
     ctl = control(dir_cons)
     libros = ['emitidas', 'recibidas'] if op['libros'] == 'ambos' else [op['libros']]
-    datos, resumen, con_datos, con_facturas = {}, OrderedDict(), {}, set()
+    leidos = [os.path.join(dir_cons, FICHEROS[lib][j]) for lib in libros for j in ((0, 1) if op.get('desglose') else (0,))]
+    firmas = [firma(r) for r in leidos]
+    resumen, con_datos, con_facturas, por_soc, ids = OrderedDict(), {}, set(), {}, {}
     for lib in libros:
         if al_paso:
             al_paso('Leyendo las facturas %s…' % lib)
-        cab, ix, filas = _leer(os.path.join(dir_cons, FICHEROS[lib][0]))
-        sel = filtrar(cab, ix, filas, op) if cab else []
-        con_datos[lib] = {f[ix['NIF_Titular']] for f in filas if len(f) > ix.get('NIF_Titular', 0)} if cab else set()
-        con_facturas |= {f[ix['NIF_Titular']] for f in sel}
-        if len(sel) > MAX_FILAS:
-            raise ValueError('Son %d facturas de %s: no caben en una hoja de Excel. Acota las fechas o las sociedades.'
-                             % (len(sel), lib))
-        datos[lib] = (ix, sel)
-        bi = ix.get('Base_Total')
+        cab, ix, filas = abrir_csv(os.path.join(dir_cons, FICHEROS[lib][0]))
+        res = resumen[lib] = {'n': 0, 'base': 0.0, 'cuota': 0.0, 'total': 0.0}
+        socs, nifs, elegidas = OrderedDict(), set(), set()
+        por_soc[lib], con_datos[lib], ids[lib] = socs, nifs, elegidas
+        if not cab:
+            continue
+        cumple = criterio(cab, ix, op)
+        i_nif = ix.get('NIF_Titular', 0)
+        bi, ti = ix.get('Base_Total'), ix.get('Total_Factura')
         ci = ix.get('Cuota_Repercutida' if lib == 'emitidas' else 'Cuota_Soportada')
-        ti = ix.get('Total_Factura')
-        suma = lambda i: sum(float(f[i] or 0) for f in sel) if i is not None else 0.0  # noqa: E731
-        resumen[lib] = {'n': len(sel), 'base': suma(bi), 'cuota': suma(ci), 'total': suma(ti)}
+        for f in filas:
+            if len(f) > i_nif:
+                nifs.add(f[i_nif])
+            if not cumple(f):
+                continue
+            imp = [float(f[i] or 0) if i is not None else 0.0 for i in (bi, ci, ti)]
+            res['n'] += 1
+            res['base'] += imp[0]
+            res['cuota'] += imp[1]
+            res['total'] += imp[2]
+            con_facturas.add(f[i_nif])
+            a = socs.setdefault((f[ix['Sociedad']], f[i_nif]), [0, 0.0, 0.0, 0.0])
+            a[0] += 1
+            for j in range(3):
+                a[j + 1] += imp[j]
+            if op.get('desglose'):
+                elegidas.add(f[ix['ID']])
+        if res['n'] > MAX_FILAS:
+            raise ValueError('Son %d facturas de %s: no caben en una hoja de Excel. Acota las fechas o las sociedades.'
+                             % (res['n'], lib))
     avs = avisos(op, ctl, cfg, con_datos, con_facturas)
     if not any(v['n'] for v in resumen.values()):
         return None, resumen, avs
     if al_paso:
         al_paso('Escribiendo el Excel (%s facturas)…' % format(sum(v['n'] for v in resumen.values()), ',').replace(',', '.'))
 
-    wb = Workbook()
+    wb = Workbook(write_only=True)
+    try:
+        ruta = _escribir(wb, cfg, op, ruta, libros, resumen, avs, ctl, por_soc, ids, dir_cons)
+        if [firma(r) for r in leidos] != firmas:  # una descarga ha cambiado los CSV entre las dos lecturas
+            raise ValueError('Los datos descargados han cambiado mientras se hacía el Excel (¿hay una descarga en '
+                             'marcha?). Vuelve a intentarlo dentro de un momento.')
+        ruta = INF.guardar_libro(wb, ruta, otro_nombre=_con_hora)
+    except BaseException:
+        INF.descartar_libro(wb)
+        raise
+    return ruta, resumen, avs
+
+
+def _escribir(wb, cfg, op, ruta, libros, resumen, avs, ctl, por_soc, ids, dir_cons):
+    """La segunda lectura: escribe las hojas del Excel en wb (write_only) y devuelve dónde guardarlo."""
     _procedencia(wb, op, resumen, avs, cfg, ctl)
-    # resumen por sociedad y libro
-    filas_res = []
-    for lib in libros:
-        ix, sel = datos[lib]
-        por_soc = OrderedDict()
-        for f in sel:
-            k = (f[ix['Sociedad']], f[ix['NIF_Titular']])
-            a = por_soc.setdefault(k, [0, 0.0, 0.0, 0.0])
-            a[0] += 1
-            a[1] += float(f[ix['Base_Total']] or 0)
-            a[2] += float(f[ix['Cuota_Repercutida' if lib == 'emitidas' else 'Cuota_Soportada']] or 0)
-            a[3] += float(f[ix['Total_Factura']] or 0)
-        for (soc, nif), a in por_soc.items():
-            filas_res.append([soc, nif, lib.capitalize()] + a)
+    filas_res = [[soc, nif, lib.capitalize()] + a for lib in libros for (soc, nif), a in por_soc[lib].items()]
     INF._hoja(wb, 'Resumen', ['Sociedad', 'NIF', 'Libro', 'Facturas', 'Base imponible', 'Cuota IVA', 'Total'],
               filas_res, [34, 12, 11, 10, 16, 15, 16], {3: INF.FMT_NUM, 4: INF.FMT_EUR, 5: INF.FMT_EUR, 6: INF.FMT_EUR},
               nota='Por sociedad y libro', unidades='Importes en euros', total=[3, 4, 5, 6])
     for lib in libros:
-        ix, sel = datos[lib]
-        if not sel:
+        if not resumen[lib]['n']:
             continue
-        cols, filas = _tabla(ix, sel, COLUMNAS[lib])
-        tot = [j for j, c in enumerate(cols) if c[2] == 'e']
-        INF._hoja(wb, lib.capitalize(), [c[1] for c in cols], filas, [c[3] for c in cols], _formatos(cols),
+        cab, ix, filas = abrir_csv(os.path.join(dir_cons, FICHEROS[lib][0]))
+        cumple = criterio(cab, ix, op)
+        cols = [c for c in COLUMNAS[lib] if c[0] in ix]
+        INF._hoja(wb, lib.capitalize(), [c[1] for c in cols], _tabla(ix, (f for f in filas if cumple(f)), cols),
+                  [c[3] for c in cols], _formatos(cols),
                   nota='Por %s, de %s a %s' % (POR_CORTO[op['por']], op['texto_desde'], op['texto_hasta']),
-                  unidades='Importes en euros · una fila por factura', total=tot, rotulo='Facturas %s' % lib)
+                  unidades='Importes en euros · una fila por factura', total=[j for j, c in enumerate(cols) if c[2] == 'e'],
+                  rotulo='Facturas %s' % lib)
         if op.get('desglose'):
-            cab_l, ix_l, lineas = _leer(os.path.join(dir_cons, FICHEROS[lib][1]))
-            ids = {f[ix['ID']] for f in sel}
-            lineas = [l for l in lineas if cab_l and len(l) >= len(cab_l) and l[ix_l['ID']] in ids]
-            cols_l, filas_l = _tabla(ix_l, lineas, COLUMNAS_IVA[lib])
-            INF._hoja(wb, '%s IVA' % lib.capitalize(), [c[1] for c in cols_l], filas_l, [c[3] for c in cols_l],
-                      _formatos(cols_l), nota='Una fila por tipo de IVA de cada factura', unidades='Importes en euros',
-                      total=[j for j, c in enumerate(cols_l) if c[2] == 'e'], rotulo='Desglose de IVA · %s' % lib)
-    ruta = ruta or ruta_por_defecto(cfg, op)
-    os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    try:
-        INF.guardar_libro(wb, ruta)
-    except PermissionError:  # el de ese nombre está abierto en Excel: se guarda con la hora
-        base, ext = os.path.splitext(ruta)
-        ruta = '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
-        INF.guardar_libro(wb, ruta)
-    return ruta, resumen, avs
+            cab_l, ix_l, lineas = abrir_csv(os.path.join(dir_cons, FICHEROS[lib][1]))
+            cols_l = [c for c in COLUMNAS_IVA[lib] if c[0] in ix_l]
+            elegidas = ids[lib]
+            sel_l = (l for l in lineas if cab_l and len(l) >= len(cab_l) and l[ix_l['ID']] in elegidas)
+            INF._hoja(wb, '%s IVA' % lib.capitalize(), [c[1] for c in cols_l], _tabla(ix_l, sel_l, cols_l),
+                      [c[3] for c in cols_l], _formatos(cols_l), nota='Una fila por tipo de IVA de cada factura',
+                      unidades='Importes en euros', total=[j for j, c in enumerate(cols_l) if c[2] == 'e'],
+                      rotulo='Desglose de IVA · %s' % lib)
+    return ruta or ruta_por_defecto(cfg, op)
 
 
 def ruta_por_defecto(cfg, op):

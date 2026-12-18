@@ -48,6 +48,7 @@ Todo esto es posible gracias a los servicios que la **Agencia Tributaria (AEAT)*
 - **Certificados**: Windows los usa para identificarte ante la AEAT, igual que cuando entras en su sede electrónica con el navegador. Control SII nunca lee, copia ni guarda la clave privada.
 - **Con quién se conecta**: con la AEAT, para pedir tus propios libros, y con GitHub, para ver si hay una versión nueva. Al instalar o actualizar baja también el propio programa y lo que necesita para funcionar (Python y sus librerías). Nunca manda tus facturas ni tus certificados.
 - **Si trabajas en equipo**: los datos van a la carpeta compartida que elijas (por ejemplo, la de SharePoint o Teams de tu empresa), y a ningún otro sitio.
+- **El índice de las facturas**: para que las pantallas respondan al momento aunque tengas cientos de miles de facturas, Control SII guarda una copia para consultar (un índice SQLite) en la carpeta local de tu usuario, nunca en OneDrive ni en la carpeta compartida. Tampoco sale del ordenador, y se puede borrar sin perder nada: se rehace solo.
 - **Si algo falla**: «Enviar un problema» prepara un informe con los datos tapados y lo abre en tu correo. Solo sale si tú lo envías.
 
 ## En qué se diferencia
@@ -118,7 +119,7 @@ Al abrirse, mira si hay una versión nueva. Si la hay, la ofrece arriba y, al ac
 - **Facturas de proveedores**: siempre los últimos 12 meses.
 - **Todas o solo algunas**: por defecto, todas las sociedades; con «Elegir» marcas las que quieras (por ejemplo, la que va atrasada). Descargar solo algunas no cuenta como la revisión profunda del mes: esa se hace en la siguiente descarga de todas.
 
-Mientras descarga ves por qué sociedad, qué libro y qué mes va, una barra que avanza con cada mes que llega de Hacienda y cuánto tiempo lleva. Puedes moverte por el programa: en el menú, «Descargar de Hacienda» lleva un punto y por qué sociedad va, y el título de la ventana también lo dice, así que se ve en la barra de tareas aunque la tengas minimizada. Al final, mientras junta todas las sociedades en el Excel consolidado, la barra va y viene: está trabajando aunque no pueda medir cuánto le falta.
+Mientras descarga ves por qué sociedad, qué libro y qué mes va, una barra que avanza con cada mes que llega de Hacienda y cuánto tiempo lleva. Puedes moverte por el programa: en el menú, «Descargar de Hacienda» lleva un punto y por qué sociedad va, y el título de la ventana también lo dice, así que se ve en la barra de tareas aunque la tengas minimizada. Al final, mientras junta todas las sociedades en el consolidado (sus CSV y el Excel), la barra va y viene: está trabajando aunque no pueda medir cuánto le falta.
 
 Si programaste la descarga automática, no tienes que hacer nada: el ordenador tiene que estar encendido y con tu sesión iniciada. Si estaba apagado a esa hora, la descarga se hace al encenderlo.
 
@@ -224,12 +225,27 @@ Control SII\
 └── 3. Informes\            el resultado de cada comparación y cada Excel
 ```
 
+Cada ordenador guarda además su **índice de facturas** en `%LOCALAPPDATA%\ControlSII\indice`: una copia de lo descargado para que las pantallas vayan rápidas. Se puede borrar cuando quieras; se rehace solo.
+
 ## Preguntas frecuentes
 
 <details>
 <summary><b>¿Mis facturas o mis certificados salen del ordenador?</b></summary>
 
 No. Todo se trabaja en local: las facturas bajan de Hacienda a tu carpeta y ahí se quedan, y los certificados los usa Windows sin que el programa lea, copie ni guarde su clave privada. Control SII no tiene servidor ni nube, y solo se conecta con la AEAT y con GitHub (para las versiones nuevas). Lo tienes explicado en [Tus datos no salen de tu ordenador](#tus-datos-no-salen-de-tu-ordenador).
+
+</details>
+
+<details>
+<summary><b>¿Aguanta muchas facturas?</b></summary>
+
+Sí. Se ha probado con un millón de facturas inventadas (15 sociedades, de 2017 a 2026):
+
+- **Datos descargados** se abre en medio segundo y el buscador responde en menos de uno. Las **estadísticas** de un año salen en 1,4 s y el **cruce intragrupo**, en 1,4 s. La ventana no pasa de 150 MB de memoria.
+- Al final de cada descarga, el consolidado de las 15 sociedades se reescribe en unos 14 s.
+- `SII_Consolidado.xlsx` y «Exportar a Excel» se escriben fila a fila, con la memoria fija (unos 40 MB). Con un millón de facturas, el Excel consolidado es un libro de más de 200 MB y tarda unos minutos. Si unas facturas no caben en una hoja de Excel (más de 1.048.576 filas), el Excel lo dice y remite a los CSV, que las tienen completas.
+
+Con unas decenas de miles de facturas, todo va al momento.
 
 </details>
 
@@ -303,6 +319,10 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
+- **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
+  - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.
+  - Los Excel (`SII_Consolidado.xlsx` y «Exportar a Excel») se escriben fila a fila (openpyxl en modo `write_only`), leyendo los CSV en flujo: la memoria no crece con las facturas. Una hoja que no cabe en Excel (más de 1.048.576 filas) se sustituye por un aviso que remite a su CSV.
+  - La descarga deja preparadas las filas de cada sociedad y reescribe los cuatro CSV del consolidado una sola vez al final, en una pasada, en lugar de una vez por sociedad.
 - **Modo equipo**: `src/controlsii/equipo.py`. El ordenador que descarga publica en `<carpeta de datos>\.control-sii` quién descarga, su descarga automática, la caducidad de sus certificados y el resumen de la última descarga y de la última comparación, sin rutas de su ordenador. Los de consulta leen de ahí y sacan las sociedades del `SII_Sociedades.csv` de la carpeta. Solo descarga, compara y programa el ordenador que figura en `equipo.json`; mientras descarga, un candado (`descarga_en_curso.json`, renovado cada minuto y caducado a los 15 sin renovar) se lo dice a los demás. Todo lo que se escribe en la carpeta pasa por un temporal `~$…`, que OneDrive no sincroniza, y se sustituye de una vez.
 - **Actualizaciones**: al abrir el menú se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes). Cada versión publica el instalador dos veces, con los mismos bytes: `instalar.ps1`, el de la instalación, y `actualizar.ps1`, el que baja la actualización. Así el contador de descargas de GitHub separa las instalaciones nuevas de las actualizaciones, sin que el programa envíe nada.
 
@@ -320,6 +340,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - Los libros contables se leen con tope de tamaño, filas y columnas.
 - Cada usuario de Windows tiene su propia tarea programada («Control SII (usuario)»). Así, en un ordenador compartido o en un servidor de escritorios remotos, nadie pisa ni borra la de otro.
 - Las pruebas de GitHub usan las acciones fijadas por su commit exacto, no por una etiqueta que su dueño puede mover, y no guardan credenciales.
+- El índice de las facturas (SQLite) va en la carpeta local del usuario, nunca en OneDrive ni en la carpeta compartida: un SQLite sincronizado se puede estropear, y en modo equipo los ordenadores chocarían. Es solo una copia para consultar: se puede borrar y se rehace a partir de los CSV.
 - Lo descargado se guarda sin cifrar en la carpeta que elijas, porque son Excel y CSV para abrir con cualquier programa. Para protegerlo, cifra el disco con BitLocker y, si usas una carpeta compartida, deja que la proteja SharePoint u OneDrive.
 
 ### Desarrollo

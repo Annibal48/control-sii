@@ -74,7 +74,7 @@ class Progreso:
                 hechas = int(self.p.tasks[[x.id for x in self.p.tasks].index(self.total)].completed)
                 self.p.update(self.total, detalle=f'{hechas} de {self.n} sociedades')
         elif t == 'consolidado':
-            self.soc = self.p.add_task('Excel consolidado', total=None, detalle='[dim]juntando todas las sociedades[/]')
+            self.soc = self.p.add_task('Consolidado', total=None, detalle='[dim]juntando todas las sociedades: CSV y Excel[/]')
 
 
 def linea_fin(e, nombre, segundos):
@@ -225,7 +225,9 @@ def cerrar(cfg, profunda, nifs=None):
     ultimo = res
     if res is not None:
         from controlsii import equipo
+        from controlsii import indice
         equipo.publicar(cfg, resultado=res)  # para los ordenadores que consultan esta carpeta
+        indice.preparar_en_segundo_plano(cfg)  # el índice de las pantallas, al día con lo que se acaba de descargar
     return res
 
 

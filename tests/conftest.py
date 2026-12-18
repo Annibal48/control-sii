@@ -38,6 +38,10 @@ def app_temporal(tmp_path, monkeypatch):
     from controlsii import config as C
     from controlsii import equipo
     monkeypatch.setattr(C, 'DIR_APP', str(tmp_path / 'ControlSII'))
+    monkeypatch.setattr(C, 'DIR_INDICE', str(tmp_path / 'indice'))  # el índice de las facturas, también aparte
+    # sin hilos que sigan trabajando después del test: el índice se prepara cuando se consulta
+    from controlsii import indice
+    monkeypatch.setattr(indice, 'preparar_en_segundo_plano', lambda cfg: None)
     # al publicar para el equipo no se miran los certificados de este ordenador (cada test pone los suyos)
     monkeypatch.setattr(equipo, '_listar_certificados', lambda: [])
     return tmp_path

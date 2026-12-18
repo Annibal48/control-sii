@@ -1,13 +1,19 @@
 # -*- coding: utf-8 -*-
 """Genera los Excel: libro de cada sociedad (SII_<X>_Libros_Registro_2022-AAAA.xlsx) y el consolidado."""
+import csv
+import os
 import re
+import warnings
 from collections import Counter, defaultdict
+from copy import copy
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
 from openpyxl import Workbook
+from openpyxl.cell import Cell
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter as L
-from openpyxl.worksheet.table import Table, TableStyleInfo
+from openpyxl.worksheet.filters import AutoFilter
+from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
 from sii_comun import num, fnum, fecha, dias_habiles, LIBRO_R, LIBRO_E, config
 
 AZUL, VERDE, NARANJA, MORADO, GRIS = '1F4E78', '375623', 'C65911', '7030A0', '7F7F7F'
@@ -718,19 +724,175 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
 
 
 # ------------------------------------------------------------------ consolidado
+MAX_FILAS_EXCEL = 1_000_000  # filas de datos por hoja: en una hoja de Excel caben 1.048.576, con margen
+SECCIONES_LEEME = ('Pestañas', 'Campos clave para el cruce con la contabilidad', 'Lógica de cruce prevista',
+                   'Formato de los CSV (carpeta CONSOLIDADO)', 'Hojas sin datos por volumen')
+# lo que suma el resumen de cada libro (las mismas columnas que sus fórmulas SUMIFS)
+SUMAS = {'rec': ('Base_Total', 'Cuota_Soportada', 'Cuota_ISP', 'Cuota_Deducible'), 'emi': ('Base_Total', 'Cuota_Repercutida')}
+HOJAS = [('Recibidas', 'rec', 'tRecibidas', '2E75B6', 'facturas recibidas'),
+         ('Recibidas_IVA', 'rec_iva', 'tRecibidasIVA', '9DC3E6', 'líneas de IVA de las recibidas'),
+         ('Emitidas', 'emi', 'tEmitidas', '548235', 'facturas emitidas'),
+         ('Emitidas_IVA', 'emi_iva', 'tEmitidasIVA', 'A9D08E', 'líneas de IVA de las emitidas')]
+IMPORTES = ('Base_Total', 'Cuota_Soportada', 'Cuota_ISP', 'Cuota_Recargo', 'Compensacion_REAGYP', 'Cuota_Deducible',
+            'Total_Factura', 'Importe_Total', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta', 'Base_No_Sujeta',
+            'Cuota_Repercutida', 'Base', 'Cuota', 'Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP')
+TIPOS = ('Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP')  # números sin formato de euros
+
+
+def _csv(ruta):
+    """Las filas de un CSV del consolidado (';', UTF-8 con BOM), cabecera incluida, leídas en flujo."""
+    if not ruta or not os.path.isfile(ruta):
+        return
+    with open(ruta, encoding='utf-8-sig', newline='') as f:
+        yield from csv.reader(f, delimiter=';')
+
+
+def _miles(n):
+    return f'{n:,}'.replace(',', '.')
+
+
+def _estilo(ws, **atributos):
+    """Un estilo ya registrado en el libro, para dárselo a muchas celdas (_celda) sin repetir el trabajo en cada una."""
+    c = Cell(ws, row=1, column=1)
+    for k, v in atributos.items():
+        setattr(c, k, v)
+    return c._style
+
+
+def _celda(ws, valor, estilo=None, texto=True):
+    """Celda para ws.append en un libro que se escribe en flujo (write_only). Con texto=True, lo que empieza por «=» se
+    guarda como texto (ver _literal)."""
+    c = Cell(ws, row=1, column=1, value=valor, style_array=copy(estilo) if estilo is not None else None)
+    if texto and isinstance(valor, str) and valor.startswith('='):
+        c.data_type = 's'
+    return c
+
+
+def _recuento(datos):
+    """Primera lectura de los CSV: cuántas filas tiene cada uno y, de las facturas, el número y las sumas por sociedad y
+    ejercicio y el número por sociedad (lo que hace falta si las facturas no caben en el libro)."""
+    n, por_anio, por_soc = {}, {}, {}
+    for k, (ruta, cab_def) in datos.items():
+        filas = _csv(ruta)
+        cab = next(filas, None) or cab_def
+        if k not in SUMAS:
+            n[k] = sum(1 for _ in filas)
+            continue
+        ix = {c: i for i, c in enumerate(cab)}
+        i_nif, i_ej = ix['NIF_Titular'], ix['Ejercicio']
+        cols = [ix[c] for c in SUMAS[k]]
+        acc, socs, cuenta = {}, Counter(), 0
+        for f in filas:
+            cuenta += 1
+            nif = f[i_nif] if i_nif < len(f) else ''
+            clave = (nif, f[i_ej].strip() if i_ej < len(f) else '')
+            a = acc.get(clave)
+            if a is None:
+                a = acc[clave] = [0] + [0.0] * len(cols)
+            a[0] += 1
+            for j, i in enumerate(cols, 1):
+                if i < len(f):
+                    a[j] += num(f[i]) or 0.0
+            socs[nif] += 1
+        n[k], por_anio[k], por_soc[k] = cuenta, acc, socs
+    return n, por_anio, por_soc
+
+
+def _tabla(ws, nombre, cab, nrows):
+    """Tabla de Excel sobre la cabecera (fila 1) y los datos. En un libro write_only openpyxl no puede leer la cabecera
+    de la hoja, así que los nombres de las columnas se ponen aquí: si no, Excel daría el libro por dañado."""
+    ref = 'A1:%s%d' % (L(len(cab)), max(nrows, 2))
+    t = Table(displayName=nombre, ref=ref, autoFilter=AutoFilter(ref=ref),
+              tableColumns=[TableColumn(id=i, name=str(c)) for i, c in enumerate(cab, 1)])
+    t.tableStyleInfo = TableStyleInfo(name='TableStyleMedium2', showRowStripes=True)
+    with warnings.catch_warnings():  # avisa de que en write_only hay que poner las columnas a mano: ya están
+        warnings.simplefilter('ignore')
+        ws.add_table(t)
+
+
+def _cabecera_tabla(ws, cab, ncols=None):
+    """La fila 1 de una hoja con tabla: el texto en blanco y negrita (el fondo lo pone el estilo de la tabla)."""
+    blanco = _estilo(ws, font=Font(bold=True, color='FFFFFF'))
+    ncols = len(cab) if ncols is None else ncols
+    ws.append([_celda(ws, h, blanco if j < ncols else None) for j, h in enumerate(cab)])
+
+
+def _aviso_volumen(ws, nombre, n, fichero, que):
+    """En lugar de una hoja de datos que no cabe en Excel, un aviso de dónde están esos datos."""
+    ws.column_dimensions['A'].width = 120
+    ws.append([_celda(ws, '%s: no caben en esta hoja' % nombre, _estilo(ws, font=Font(bold=True, size=13, color=AZUL)))])
+    for t in ('Hay %s filas de %s y en una hoja de Excel caben 1.048.576.' % (_miles(n), que),
+              'Están completas en %s, en la misma carpeta que este libro (se abre con Power Query, Power BI o cualquier '
+              'base de datos).' % fichero,
+              'Para un Excel de unas sociedades o unos meses: Control SII, «Datos descargados», «Exportar a Excel».'):
+        ws.append([t])
+
+
+def _valor_dato(t, v):
+    """El valor de un campo del CSV en la hoja de datos, según su tipo de columna (ver consolidado)."""
+    if v == '':
+        return None
+    if t == 'int':
+        return int(v)
+    if t == 'f':
+        return float(v)
+    if t == 'd':
+        return datetime.strptime(v[:10], '%Y-%m-%d')
+    if t == 'dt':
+        return datetime.strptime(v, '%Y-%m-%d %H:%M:%S') if len(v) > 10 else datetime.strptime(v, '%Y-%m-%d')
+    return v
+
+
+def _tipo_columna(h):
+    if h in ('Ejercicio', 'Linea'):
+        return 'int'
+    if h.startswith('Fecha_Presentacion') or h.startswith('Fecha_Ult'):
+        return 'dt'
+    if h.startswith('Fecha_'):
+        return 'd'
+    return 'f' if h in IMPORTES else 's'
+
+
+def _hoja_datos_flujo(ws, cab, filas, nombre_tabla, n):
+    """Una hoja de datos del consolidado: la cabecera, una fila por registro del CSV (leído en flujo) y su tabla."""
+    tipos = [_tipo_columna(h) for h in cab]
+    estilos = []
+    for h, t in zip(cab, tipos):
+        fmt = {'d': FECHA, 'dt': FECHAH}.get(t) or (EUR if t == 'f' and h not in TIPOS else None)
+        estilos.append(_estilo(ws, number_format=fmt) if fmt else None)
+    _cabecera_tabla(ws, cab)
+    for f in filas:
+        fila = []
+        for t, v, st in zip(tipos, f, estilos):
+            x = _valor_dato(t, v)
+            fila.append(_celda(ws, x, st) if st is not None or (isinstance(x, str) and x.startswith('=')) else x)
+        ws.append(fila)
+    _tabla(ws, nombre_tabla, cab, n + 1)
+
+
 def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertura):
-    """datos = {'rec':(cab,filas), 'rec_iva':..., 'emi':..., 'emi_iva':...} de los CSV consolidados."""
-    wb = Workbook()
-    wb.remove(wb.active)
-    n = {k: len(v[1]) for k, v in datos.items()}
+    """SII_Consolidado.xlsx. datos = {'rec': (ruta del CSV, su cabecera si no existe), 'rec_iva': ..., 'emi': ...,
+    'emi_iva': ...}. Los CSV se leen en flujo dos veces (una para contar y otra para escribir) y el libro se escribe
+    fila a fila (write_only): la memoria no crece con las facturas. Una hoja de datos que no cabe en Excel se sustituye
+    por un aviso que remite a su CSV; entonces el resumen y las sociedades llevan los importes calculados en lugar de
+    fórmulas sobre esas hojas."""
+    n, por_anio, por_soc = _recuento(datos)
+    cabe = {k: n[k] <= MAX_FILAS_EXCEL for k in n}
+    formulas = cabe['rec'] and cabe['emi']
+    wb = Workbook(write_only=True)
+    nombres = ['Léeme', 'Resumen IVA', 'Sociedades'] + [h[0] for h in HOJAS] + ['Control descargas']
+    hojas = {nombre: wb.create_sheet(nombre) for nombre in nombres}  # el orden de las pestañas; se llenan después
+    fuera = [(nombre, k) for nombre, k, _, _, _ in HOJAS if not cabe[k]]
+
     # Léeme
-    ws = wb.create_sheet('Léeme')
+    ws = hojas['Léeme']
+    ws.column_dimensions['A'].width = 150
+    ws.sheet_properties.tabColor = 'C55A11'
     lines = [
         'Base consolidada SII – %s (%d sociedades, %s–%s)' % (config().get('grupo', 'Grupo'), len(sociedades), min(c[3] for c in control) if control else '', max(c[3] for c in control) if control else ''),
         'Generado el %s a partir de los CSV de cada sociedad en <descargas AEAT>\\<SOCIEDAD>. '
         'Recibidas: %s facturas / %s líneas de IVA. Emitidas: %s facturas / %s líneas de IVA.' % (
-            fecha_txt, f"{n['rec']:,}".replace(',', '.'), f"{n['rec_iva']:,}".replace(',', '.'),
-            f"{n['emi']:,}".replace(',', '.'), f"{n['emi_iva']:,}".replace(',', '.')),
+            fecha_txt, _miles(n['rec']), _miles(n['rec_iva']), _miles(n['emi']), _miles(n['emi_iva'])),
         None, 'Pestañas',
         '• Resumen IVA: totales por sociedad y ejercicio (fórmulas).',
         '• Sociedades: NIF, nombre, carpeta, hasta qué periodo está cerrada la descarga y qué periodos hay que repetir.',
@@ -750,125 +912,98 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
         'Formato de los CSV (carpeta CONSOLIDADO)',
         '• UTF-8, separador ";", decimales con punto y fechas AAAA-MM-DD para importar en Power Query, Power BI o SQL sin problemas de configuración regional. Para consultar a mano, usar este Excel.',
         '• Cobertura: ' + cobertura]
+    if fuera:
+        lines += ['Hojas sin datos por volumen',
+                  '• %s: no caben en una hoja de Excel (1.048.576 filas como máximo) y están completas en los CSV de esta '
+                  'carpeta.%s' % ('; '.join('%s (%s filas)' % (nombre, _miles(n[k])) for nombre, k in fuera),
+                                  '' if formulas else ' El resumen IVA y las sociedades llevan los importes calculados al '
+                                                      'generar este libro, en lugar de fórmulas.')]
+    alineado = Alignment(wrap_text=True, vertical='top')
+    st_titulo = _estilo(ws, font=Font(bold=True, size=13, color=AZUL), alignment=alineado)
+    st_seccion = _estilo(ws, font=Font(bold=True, color=NARANJA), alignment=alineado)
+    st_texto = _estilo(ws, alignment=alineado)
     for i, t in enumerate(lines, 1):
-        c = ws.cell(i, 1, t)
-        c.alignment = Alignment(wrap_text=True, vertical='top')
-        if i == 1:
-            c.font = Font(bold=True, size=13, color=AZUL)
-        elif t in ('Pestañas', 'Campos clave para el cruce con la contabilidad', 'Lógica de cruce prevista', 'Formato de los CSV (carpeta CONSOLIDADO)'):
-            c.font = Font(bold=True, color=NARANJA)
-    ws.column_dimensions['A'].width = 150
-    ws.sheet_properties.tabColor = 'C55A11'
+        ws.append([_celda(ws, t, st_titulo if i == 1 else st_seccion if t in SECCIONES_LEEME else st_texto)])
 
     nR, nE = n['rec'] + 1, n['emi'] + 1
     # Resumen IVA
-    ws = wb.create_sheet('Resumen IVA')
-    _titulo(ws, 'Resumen IVA por sociedad y ejercicio (según SII)',
-            'Fórmulas SUMIFS sobre las pestañas Recibidas y Emitidas. Resultado = repercutido + ISP autoliquidado - deducible (negativo = a compensar/devolver).')
-    ws.append([])
-    ws.append(['NIF', 'Sociedad', 'Ejercicio', 'Nº recibidas', 'Base recibidas', 'Cuota soportada', 'Cuota ISP',
-               'Cuota deducible', 'Nº emitidas', 'Base emitidas', 'Cuota repercutida', 'Resultado IVA'])
-    years = sorted({c[3] for c in control})
-    rr = 5
-    R = lambda col: 'Recibidas!$%s$2:$%s$%d' % (col, col, nR)
-    E = lambda col: 'Emitidas!$%s$2:$%s$%d' % (col, col, nE)
-    for s in sociedades:
-        for y in years:
-            _anadir(ws, [s[0], s[1], y,
-                         '=COUNTIFS(%s,$A%d,%s,$C%d)' % (R('C'), rr, R('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('W'), R('C'), rr, R('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('X'), R('C'), rr, R('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('Y'), R('C'), rr, R('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('AB'), R('C'), rr, R('D'), rr),
-                         '=COUNTIFS(%s,$A%d,%s,$C%d)' % (E('C'), rr, E('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('U'), E('C'), rr, E('D'), rr),
-                         '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('AA'), E('C'), rr, E('D'), rr),
-                         '=K%d+G%d-H%d' % (rr, rr, rr)], 2)
-            rr += 1
-    ws.append(['TOTAL', None, None] + ['=SUM(%s5:%s%d)' % (L(j), L(j), rr - 1) for j in range(4, 13)])
-    for c in ws[rr]:
-        c.font = Font(bold=True)
-    _hdr(ws, 4, AZUL)
-    for row in ws.iter_rows(min_row=5, max_row=rr):
-        for j, c in enumerate(row):
-            if j in (3, 8):
-                c.number_format = ENT
-            elif j >= 4:
-                c.number_format = EUR
+    ws = hojas['Resumen IVA']
     ws.freeze_panes = 'D5'
     _anchos(ws, {'A': 12, 'B': 40, 'C': 10, 'D': 11, 'E': 16, 'F': 15, 'G': 14, 'H': 15, 'I': 11, 'J': 16, 'K': 16, 'L': 15})
     ws.sheet_properties.tabColor = 'C00000'
+    ws.append([_celda(ws, 'Resumen IVA por sociedad y ejercicio (según SII)', _estilo(ws, font=Font(bold=True, size=13, color=AZUL)))])
+    ws.append([_celda(ws, ('Fórmulas SUMIFS sobre las pestañas Recibidas y Emitidas.' if formulas else
+                           'Importes calculados al generar este libro: las facturas no caben en una hoja de Excel (ver Léeme).') +
+                      ' Resultado = repercutido + ISP autoliquidado - deducible (negativo = a compensar/devolver).',
+                      _estilo(ws, font=Font(italic=True, color='595959')))])
+    ws.append([])
+    st_cab = _estilo(ws, font=Font(bold=True, color='FFFFFF'), fill=PatternFill('solid', fgColor=AZUL),
+                     alignment=Alignment(wrap_text=True, vertical='center'))
+    ws.append([_celda(ws, c, st_cab) for c in ['NIF', 'Sociedad', 'Ejercicio', 'Nº recibidas', 'Base recibidas',
+                                                'Cuota soportada', 'Cuota ISP', 'Cuota deducible', 'Nº emitidas',
+                                                'Base emitidas', 'Cuota repercutida', 'Resultado IVA']])
+    st_num = {j: _estilo(ws, number_format=ENT if j in (3, 8) else EUR) for j in range(3, 12)}
+    years = sorted({c[3] for c in control})
+    rr = 5
+    R = lambda col: 'Recibidas!$%s$2:$%s$%d' % (col, col, nR)  # noqa: E731
+    E = lambda col: 'Emitidas!$%s$2:$%s$%d' % (col, col, nE)  # noqa: E731
+    for s in sociedades:
+        for y in years:
+            if formulas:
+                calc = ['=COUNTIFS(%s,$A%d,%s,$C%d)' % (R('C'), rr, R('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('W'), R('C'), rr, R('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('X'), R('C'), rr, R('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('Y'), R('C'), rr, R('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (R('AB'), R('C'), rr, R('D'), rr),
+                        '=COUNTIFS(%s,$A%d,%s,$C%d)' % (E('C'), rr, E('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('U'), E('C'), rr, E('D'), rr),
+                        '=SUMIFS(%s,%s,$A%d,%s,$C%d)' % (E('AA'), E('C'), rr, E('D'), rr)]
+            else:
+                r = por_anio['rec'].get((s[0], y)) or [0, 0.0, 0.0, 0.0, 0.0]
+                e = por_anio['emi'].get((s[0], y)) or [0, 0.0, 0.0]
+                calc = [r[0]] + [round(v, 2) for v in r[1:]] + [e[0]] + [round(v, 2) for v in e[1:]]
+            calc.append('=K%d+G%d-H%d' % (rr, rr, rr))
+            ws.append([_celda(ws, s[0]), _celda(ws, s[1]), y] + [_celda(ws, v, st_num[j], texto=False)
+                                                                 for j, v in enumerate(calc, 3)])
+            rr += 1
+    negrita = Font(bold=True)
+    st_tot = _estilo(ws, font=negrita)
+    st_tot_num = {j: _estilo(ws, font=negrita, number_format=ENT if j in (3, 8) else EUR) for j in range(3, 12)}
+    ws.append([_celda(ws, 'TOTAL', st_tot), _celda(ws, None, st_tot), _celda(ws, None, st_tot)] +
+              [_celda(ws, '=SUM(%s5:%s%d)' % (L(j + 1), L(j + 1), rr - 1), st_tot_num[j], texto=False) for j in range(3, 12)])
 
     # Sociedades
-    ws = wb.create_sheet('Sociedades')
-    ws.append(cab_soc + ['Nº recibidas', 'Nº emitidas'])
-    for i, s in enumerate(sociedades, 2):
-        _anadir(ws, list(s) + ['=COUNTIFS(Recibidas!$C$2:$C$%d,A%d)' % (nR, i), '=COUNTIFS(Emitidas!$C$2:$C$%d,A%d)' % (nE, i)],
-                len(s))
-    _tabla(ws, 'tSociedades', len(cab_soc), len(sociedades) + 1, '7030A0')
-    _anchos(ws, {'A': 10, 'B': 32, 'C': 10, 'D': 19, 'E': 15, 'F': 20, 'G': 19, 'H': 15, 'I': 20, 'J': 13, 'K': 13})
-
-    specs = [('Recibidas', 'rec', 'tRecibidas', '2E75B6'), ('Recibidas_IVA', 'rec_iva', 'tRecibidasIVA', '9DC3E6'),
-             ('Emitidas', 'emi', 'tEmitidas', '548235'), ('Emitidas_IVA', 'emi_iva', 'tEmitidasIVA', 'A9D08E')]
-    for nombre, k, tname, color in specs:
-        cab, filas = datos[k]
-        ws = wb.create_sheet(nombre)
-        ws.append(cab)
-        tipos = []
-        for h in cab:
-            if h in ('Ejercicio', 'Linea'):
-                tipos.append('int')
-            elif h.startswith('Fecha_Presentacion') or h.startswith('Fecha_Ult'):
-                tipos.append('dt')
-            elif h.startswith('Fecha_'):
-                tipos.append('d')
-            elif h in ('Base_Total', 'Cuota_Soportada', 'Cuota_ISP', 'Cuota_Recargo', 'Compensacion_REAGYP',
-                       'Cuota_Deducible', 'Total_Factura', 'Importe_Total', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta',
-                       'Base_No_Sujeta', 'Cuota_Repercutida', 'Base', 'Cuota', 'Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP'):
-                tipos.append('f')
-            else:
-                tipos.append('s')
-        for f in filas:
-            row = []
-            for t, v in zip(tipos, f):
-                if v == '':
-                    row.append(None)
-                elif t == 'int':
-                    row.append(int(v))
-                elif t == 'f':
-                    row.append(float(v))
-                elif t == 'd':
-                    row.append(datetime.strptime(v[:10], '%Y-%m-%d'))
-                elif t == 'dt':
-                    row.append(datetime.strptime(v, '%Y-%m-%d %H:%M:%S') if len(v) > 10 else datetime.strptime(v, '%Y-%m-%d'))
-                else:
-                    row.append(v)
-            _anadir(ws, row)
-        for j, t in enumerate(tipos, 1):
-            fmt = {'d': FECHA, 'dt': FECHAH}.get(t)
-            if t == 'f' and cab[j - 1] not in ('Tipo_IVA', 'Tipo_Recargo', 'Pct_REAGYP'):
-                fmt = EUR
-            if fmt:
-                for row in ws.iter_rows(min_row=2, min_col=j, max_col=j):
-                    row[0].number_format = fmt
-        _tabla(ws, tname, len(cab), len(filas) + 1, color)
-        _anchos(ws, {'A': 20, 'B': 32, 'C': 13, 'D': 11, 'E': 10, 'F': 18, 'G': 18})
-
-    ws = wb.create_sheet('Control descargas')
-    ws.append(cab_ctl)
-    for c in control:
-        _anadir(ws, c)
-    _tabla(ws, 'tControl', len(cab_ctl), len(control) + 1, GRIS)
-    _anchos(ws, {'A': 18, 'B': 11, 'C': 32, 'D': 11, 'E': 10, 'F': 12, 'G': 14, 'H': 16, 'I': 50})
-    return wb
-
-
-def _tabla(ws, nombre, ncols, nrows, color):
-    ref = 'A1:%s%d' % (L(ncols), max(nrows, 2))
-    t = Table(displayName=nombre, ref=ref)
-    t.tableStyleInfo = TableStyleInfo(name='TableStyleMedium2', showRowStripes=True)
-    ws.add_table(t)
-    for c in ws[1][:ncols]:
-        c.font = Font(bold=True, color='FFFFFF')
+    ws = hojas['Sociedades']
     ws.freeze_panes = 'B2'
-    ws.sheet_properties.tabColor = color
+    ws.sheet_properties.tabColor = '7030A0'
+    _anchos(ws, {'A': 10, 'B': 32, 'C': 10, 'D': 19, 'E': 15, 'F': 20, 'G': 19, 'H': 15, 'I': 20, 'J': 13, 'K': 13})
+    _cabecera_tabla(ws, cab_soc + ['Nº recibidas', 'Nº emitidas'], len(cab_soc))
+    for i, s in enumerate(sociedades, 2):
+        cuentas = (['=COUNTIFS(Recibidas!$C$2:$C$%d,A%d)' % (nR, i), '=COUNTIFS(Emitidas!$C$2:$C$%d,A%d)' % (nE, i)]
+                   if formulas else [por_soc['rec'].get(s[0], 0), por_soc['emi'].get(s[0], 0)])
+        ws.append([_celda(ws, v) for v in s] + [_celda(ws, v, texto=False) for v in cuentas])
+    _tabla(ws, 'tSociedades', cab_soc, len(sociedades) + 1)
+
+    # una hoja por CSV, o su aviso si no cabe
+    for nombre, k, tname, color, que in HOJAS:
+        ws = hojas[nombre]
+        ws.sheet_properties.tabColor = color
+        ruta, cab_def = datos[k]
+        if not cabe[k]:
+            _aviso_volumen(ws, nombre, n[k], os.path.basename(ruta), que)
+            continue
+        ws.freeze_panes = 'B2'
+        _anchos(ws, {'A': 20, 'B': 32, 'C': 13, 'D': 11, 'E': 10, 'F': 18, 'G': 18})
+        filas = _csv(ruta)
+        cab = next(filas, None) or cab_def
+        _hoja_datos_flujo(ws, cab, filas, tname, n[k])
+
+    ws = hojas['Control descargas']
+    ws.freeze_panes = 'B2'
+    ws.sheet_properties.tabColor = GRIS
+    _anchos(ws, {'A': 18, 'B': 11, 'C': 32, 'D': 11, 'E': 10, 'F': 12, 'G': 14, 'H': 16, 'I': 50})
+    _cabecera_tabla(ws, cab_ctl)
+    for c in control:
+        ws.append([_celda(ws, v) if isinstance(v, str) and v.startswith('=') else v for v in c])
+    _tabla(ws, 'tControl', cab_ctl, len(control) + 1)
+    return wb

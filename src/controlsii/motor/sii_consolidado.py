@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Modelo normalizado de la carpeta CONSOLIDADO (una fila por factura + una fila por tramo de IVA)."""
-import os, re
-from collections import Counter
+import csv, os, re
+from collections import Counter, OrderedDict
 from sii_comun import (leer_csv, escribir_csv, num, fnum, fecha, iso, num_factura_norm, r2)
 
 CAB_REC = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Factura', 'Num_Factura_Norm',
@@ -30,6 +30,7 @@ CAB_EMI_IVA = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Fac
 
 FICHEROS = {'rec': 'SII_Recibidas_Facturas.csv', 'rec_iva': 'SII_Recibidas_Lineas_IVA.csv',
             'emi': 'SII_Emitidas_Facturas.csv', 'emi_iva': 'SII_Emitidas_Lineas_IVA.csv'}
+CABECERAS = {'rec': CAB_REC, 'rec_iva': CAB_REC_IVA, 'emi': CAB_EMI, 'emi_iva': CAB_EMI_IVA}
 
 
 def _fmt(v):
@@ -192,12 +193,19 @@ def _duplicados(fact, cab):
         f[i_pd] = 'S' if cnt[f[i_cf]] > 1 else 'N'
 
 
-def actualizar_csvs(dir_cons, nif, sociedad, cab_r, filas_r, cab_e, filas_e, dir_out):
-    """Sustituye en los 4 CSV consolidados las filas del NIF por las regeneradas y los escribe en dir_out."""
+def nuevas_filas(nif, sociedad, cab_r, filas_r, cab_e, filas_e):
+    """Las filas de los 4 CSV consolidados de una sociedad, regeneradas a partir de sus propios CSV."""
     nuevos = {}
     nuevos['rec'], nuevos['rec_iva'] = recibidas(nif, sociedad, cab_r, filas_r) if cab_r else ([], [])
     nuevos['emi'], nuevos['emi_iva'] = emitidas(nif, sociedad, cab_e, filas_e) if cab_e else ([], [])
-    cabs = {'rec': CAB_REC, 'rec_iva': CAB_REC_IVA, 'emi': CAB_EMI, 'emi_iva': CAB_EMI_IVA}
+    return nuevos
+
+
+def actualizar_csvs(dir_cons, nif, sociedad, cab_r, filas_r, cab_e, filas_e, dir_out):
+    """Sustituye en los 4 CSV consolidados las filas del NIF por las regeneradas y los escribe en dir_out.
+    (La descarga ya no lo hace sociedad a sociedad: deja las filas pendientes y las fusiona al final, ver fusionar.)"""
+    nuevos = nuevas_filas(nif, sociedad, cab_r, filas_r, cab_e, filas_e)
+    cabs = CABECERAS
     res = {}
     for k, fn in FICHEROS.items():
         cab, filas = leer_csv(os.path.join(dir_cons, fn))
@@ -217,3 +225,123 @@ def actualizar_csvs(dir_cons, nif, sociedad, cab_r, filas_r, cab_e, filas_e, dir
         escribir_csv(os.path.join(dir_out, fn), cab, todas)
         res[k] = (len(filas), len(todas), len([f for f in filas if f[i_nif] == nif]), len(nuevos[k]))
     return res
+
+
+# ------------------------------------------------------------------ una sola reescritura al final de la descarga
+PENDIENTE = 'consolidado_pendiente'  # en la carpeta de salida: las filas nuevas de cada sociedad, hasta fusionarlas
+
+
+def guardar_pendiente(dir_out, nif, nuevos):
+    """Deja en dir_out/consolidado_pendiente/<NIF>/ las filas nuevas de una sociedad, ordenadas por ID, para que la
+    descarga reescriba los CSV consolidados una sola vez al terminar (fusionar) y no una vez por sociedad."""
+    d = os.path.join(dir_out, PENDIENTE)
+    for k, fn in FICHEROS.items():
+        escribir_csv(os.path.join(d, nif, fn), CABECERAS[k], sorted(nuevos[k], key=lambda f: f[0]))
+    with open(os.path.join(d, 'orden.txt'), 'a', encoding='utf-8') as f:  # las sociedades nuevas van al final, por orden
+        f.write(nif + '\n')
+
+
+def pendientes(dir_out):
+    """{NIF: carpeta con sus filas nuevas} de las sociedades que ha dejado la descarga, en el orden en que llegaron."""
+    d = os.path.join(dir_out, PENDIENTE)
+    try:
+        with open(os.path.join(d, 'orden.txt'), encoding='utf-8') as f:
+            orden = [x.strip() for x in f if x.strip()]
+    except OSError:
+        return OrderedDict()
+    return OrderedDict((nif, os.path.join(d, nif)) for nif in orden if os.path.isdir(os.path.join(d, nif)))
+
+
+def _flujo(ruta):
+    """Las filas de un CSV (';', UTF-8 con BOM), cabecera incluida, leídas en flujo: sin cargar el fichero en memoria."""
+    if not os.path.exists(ruta):
+        return
+    with open(ruta, encoding='utf-8-sig', newline='') as f:
+        yield from csv.reader(f, delimiter=';')
+
+
+class _Desordenado(Exception):
+    """Las filas de una sociedad no están seguidas en el CSV consolidado: no se puede fusionar en una pasada."""
+
+
+def fusionar(dir_cons, pend, dir_out):
+    """Escribe en dir_out los 4 CSV consolidados con las filas de las sociedades de pend ({NIF: carpeta de
+    guardar_pendiente}) en lugar de las que tenían, en una sola pasada y sin cargar los ficheros en memoria. Deja el
+    orden de actualizar_csvs: las sociedades según aparecen (las nuevas al final, por orden de llegada) y cada una por
+    ID. Si el consolidado no tiene las filas de cada sociedad seguidas, lo hace en memoria. Devuelve
+    {clave: (filas antes, filas después)}."""
+    res = {}
+    for k, fn in FICHEROS.items():
+        args = (os.path.join(dir_cons, fn), pend, fn, CABECERAS[k], os.path.join(dir_out, fn))
+        try:
+            res[k] = _fusionar_flujo(*args)
+        except _Desordenado:
+            res[k] = _fusionar_en_memoria(*args)
+    return res
+
+
+def _nif(fila, i):
+    return fila[i] if i < len(fila) else ''
+
+
+def _ajustar(cab_base, cab):
+    """Función que pasa una fila con las columnas de cab_base (un consolidado de una versión anterior) a las de cab."""
+    if cab_base == cab:
+        return lambda f: f
+    ix = [cab_base.index(c) if c in cab_base else None for c in cab]
+    return lambda f: [f[i] if i is not None and i < len(f) else '' for i in ix]
+
+
+def _copiar_pendiente(ruta, w):
+    """Escribe con w las filas (sin la cabecera) del CSV pendiente de una sociedad; devuelve cuántas."""
+    filas = _flujo(ruta)
+    next(filas, None)
+    n = 0
+    for f in filas:
+        w.writerow(f)
+        n += 1
+    return n
+
+
+def _fusionar_flujo(ruta, pend, fn, cab, salida):
+    filas = _flujo(ruta)
+    cab_base = next(filas, None) or cab
+    i_nif, ajustar = cab_base.index('NIF_Titular'), _ajustar(cab_base, cab)
+    vistas, actual, antes, despues = set(), None, 0, 0
+    os.makedirs(os.path.dirname(salida), exist_ok=True)
+    with open(salida, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f, delimiter=';', lineterminator='\r\n')
+        w.writerow(cab)
+        for fila in filas:
+            antes += 1
+            nif = _nif(fila, i_nif)
+            if nif != actual:
+                if nif in vistas:
+                    raise _Desordenado(nif)
+                vistas.add(nif)
+                actual = nif
+                if nif in pend:  # donde empezaba la sociedad van sus filas nuevas
+                    despues += _copiar_pendiente(os.path.join(pend[nif], fn), w)
+            if nif not in pend:
+                w.writerow(ajustar(fila))
+                despues += 1
+        for nif, d in pend.items():
+            if nif not in vistas:
+                despues += _copiar_pendiente(os.path.join(d, fn), w)
+    return antes, despues
+
+
+def _fusionar_en_memoria(ruta, pend, fn, cab, salida):
+    cab_base, filas = leer_csv(ruta)
+    cab_base = cab_base or cab
+    i_nif, ajustar = cab_base.index('NIF_Titular'), _ajustar(cab_base, cab)
+    pos = OrderedDict()
+    for nif in [_nif(f, i_nif) for f in filas] + list(pend):
+        pos.setdefault(nif, len(pos))
+    todas = [ajustar(f) for f in filas if _nif(f, i_nif) not in pend]
+    for d in pend.values():
+        todas += leer_csv(os.path.join(d, fn))[1]
+    i = cab.index('NIF_Titular')
+    todas.sort(key=lambda f: (pos.get(_nif(f, i), len(pos)), f[0]))
+    escribir_csv(salida, cab, todas)
+    return len(filas), len(todas)

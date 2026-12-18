@@ -254,46 +254,9 @@ def _plano(markup):
         return str(markup)
 
 # ------------------------------------------------------------------ facturas descargadas (para la pantalla «Datos»)
-_CACHE = {}  # ruta del CSV -> (fecha de modificación, facturas): solo las columnas que usa la pantalla
+# las facturas salen del índice local (indice.py), no de leer los CSV enteros en memoria
 _ESTADOS_SII = {'correcta': ('Correcta', 'p-ok'), 'aceptadaconerrores': ('Con errores', 'p-aviso'),
                 'aceptada con errores': ('Con errores', 'p-aviso'), 'anulada': ('Anulada', 'p-gris')}
-
-
-def _num(v):
-    try:
-        return float(v) if v not in ('', None) else 0.0
-    except ValueError:
-        return 0.0
-
-
-def facturas_libro(dir_cons, libro):
-    """Facturas de un libro del consolidado, ya preparadas para filtrar (se leen una vez mientras no cambie el CSV)."""
-    from controlsii import extraer as X
-    ruta = os.path.join(dir_cons, X.FICHEROS[libro][0])
-    try:
-        marca = os.path.getmtime(ruta)
-    except OSError:
-        return []
-    c = _CACHE.get(ruta)
-    if c and c[0] == marca:
-        return c[1]
-    cab, ix, filas = X._leer(ruta)
-    cuota = 'Cuota_Repercutida' if libro == 'emitidas' else 'Cuota_Soportada'
-    out = []
-    for f in filas:
-        if len(f) < len(cab):
-            continue
-        g = lambda k: f[ix[k]].strip() if k in ix else ''  # noqa: E731
-        mes, ej = X._mes(g('Periodo')), g('Ejercicio')
-        out.append({'libro': libro, 'nif_soc': g('NIF_Titular'), 'sociedad': g('Sociedad'),
-                    'periodo': date(int(ej), mes, 1) if mes and ej.isdigit() else None,
-                    'periodo_txt': '%s/%s' % (ej, g('Periodo')), 'expedicion': X._fecha_iso(g('Fecha_Expedicion')),
-                    'presentacion': X._fecha_iso(g('Fecha_Presentacion')), 'num': g('Num_Factura'),
-                    'nif': g('Contraparte_ID'), 'nombre': g('Contraparte_Nombre'), 'base': _num(g('Base_Total')),
-                    'cuota': _num(g(cuota)), 'total': _num(g('Total_Factura')), 'estado': g('Estado'),
-                    'clave': X._plano(g('Num_Factura') + ' ' + g('Contraparte_ID') + ' ' + g('Contraparte_Nombre'))})
-    _CACHE[ruta] = (marca, out)
-    return out
 
 
 def _fecha_txt(d):
@@ -430,7 +393,7 @@ class Avance:
             self.en_sociedad, self.hecho = False, 0
         elif t == 'consolidado':
             self.medible = False
-            self.titulo = 'Creando el Excel consolidado · ' + TITULO
+            self.titulo = 'Creando el consolidado · ' + TITULO
         return ahora
 
 
@@ -538,6 +501,8 @@ class Api:
             return datos
         try:
             ctl = X.control(X.carpeta_consolidado(cfg))
+            from controlsii import indice
+            indice.preparar_en_segundo_plano(cfg)  # si han cambiado los datos, que «Datos descargados» no espere
         except (X.SinDatos, OSError):  # OSError: la carpeta del equipo no está (OneDrive sin sincronizar)
             ctl = {}
         res = _estado_ultima(cfg)
@@ -685,41 +650,37 @@ class Api:
         cfg = C.cargar()
         if cfg is None:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
+        from controlsii import indice
         try:
             libros, nif, por, d, h, busca = _filtro(filtro or {})
-            dir_cons = X.carpeta_consolidado(cfg)
-        except (ValueError, X.SinDatos) as e:
+            res = indice.facturas(X.carpeta_consolidado(cfg), libros, nif, por, d, h, busca,
+                                  max(1, min(int(limite or 500), 5000)))
+        except (ValueError, X.SinDatos, indice.SinIndice) as e:
             return {'ok': False, 'mensaje': str(e)}
-        q = X._plano(busca)
-        sel = [r for lib in libros for r in facturas_libro(dir_cons, lib)
-               if (not nif or r['nif_soc'] == nif) and r[por] and d <= r[por] <= h and (not q or q in r['clave'])]
-        sel.sort(key=lambda r: (r['expedicion'] or date.min, r['num']))
-        vivas = [r for r in sel if not r['estado'].lower().startswith('anulad')]
         filas = []
-        for r in sel[:max(1, min(int(limite or 500), 5000))]:
+        for r in res['filas']:
             est, clase = _ESTADOS_SII.get(r['estado'].lower(), (r['estado'] or '-', 'p-gris'))
             filas.append({'libro': 'Emitida' if r['libro'] == 'emitidas' else 'Recibida', 'sociedad': r['sociedad'],
                           'fecha': _fecha_txt(r['expedicion']), 'periodo': r['periodo_txt'], 'num': r['num'],
                           'nombre': r['nombre'], 'nif': r['nif'], 'base': r['base'], 'cuota': r['cuota'],
                           'total': r['total'], 'estado': est, 'clase': clase})
-        return {'ok': True, 'total': len(sel), 'filas': filas, 'anuladas': len(sel) - len(vivas),
-                'suma': {'base': round(sum(r['base'] for r in vivas), 2), 'cuota': round(sum(r['cuota'] for r in vivas), 2),
-                         'total': round(sum(r['total'] for r in vivas), 2)}}
+        return {'ok': True, 'total': res['total'], 'filas': filas, 'anuladas': res['anuladas'], 'suma': res['suma']}
 
     def estadisticas(self, filtro):
         """Las estadísticas según el SII de las facturas cuyo periodo va de «desde» a «hasta» (de una sociedad o de todas)."""
         from controlsii import cruce
         from controlsii import estadisticas as S
         from controlsii import extraer as X
+        from controlsii import indice
         cfg = C.cargar()
         if cfg is None:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
         try:
             _, nif, _, d, h, _ = _filtro(dict(filtro or {}, libro='ambos', por='periodo'))
-            dir_cons = X.carpeta_consolidado(cfg)
-        except (ValueError, X.SinDatos) as e:
+            emitidas, recibidas = indice.para_estadisticas(X.carpeta_consolidado(cfg), d, h, nif or None)
+        except (ValueError, X.SinDatos, indice.SinIndice) as e:
             return {'ok': False, 'mensaje': str(e)}
-        res = S.calcular(S.facturas(dir_cons, 'emitidas'), S.facturas(dir_cons, 'recibidas'), d, h, nif=nif or None,
+        res = S.calcular(emitidas, recibidas, d, h, nif=nif or None,
                          sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
                          festivos=cruce.festivos_nacionales(range(d.year, h.year + 2)))
         return dict(res, ok=True, desde='%d/%02d' % (d.year, d.month), hasta='%d/%02d' % (h.year, h.month))
@@ -924,7 +885,6 @@ class Api:
             return {'ok': False, 'mensaje': str(e)}
         except OSError as e:
             return {'ok': False, 'mensaje': 'No puedo guardar la configuración: %s' % e}
-        _CACHE.clear()
         return {'ok': True, 'resumen': {'carpeta': cfg['carpeta_datos'], 'sociedades': len(cfg['sociedades']),
                                         'quien': r['quien'] or 'el ordenador que descarga',
                                         'informes': cfg['rutas']['informes']}}
@@ -980,7 +940,6 @@ class Api:
             return {'ok': False, 'mensaje': str(e)}
         except OSError as e:
             return {'ok': False, 'mensaje': 'No puedo crear la carpeta: %s' % e}
-        _CACHE.clear()
         return {'ok': True, 'avisos': avisos,
                 'resumen': {'carpeta': cfg['carpeta_datos'], 'desde': cfg['desde'].replace('-', '/'),
                             'sociedades': len(cfg['sociedades']), 'programa': P.describir(cfg.get('programacion'))}}

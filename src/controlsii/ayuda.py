@@ -28,6 +28,7 @@ def _rutas(cfg):
         'informes': r.get('informes') or '(sin configurar)',
         'config': C.ruta_config(),
         'festivos': os.path.join(os.path.dirname(C.ruta_config()), 'festivos_adicionales.txt'),
+        'indice': C.DIR_INDICE,
     }
 
 
@@ -80,7 +81,11 @@ def guia(cfg):
                            '**«Enviar un problema»** prepara un informe con los datos tapados y lo abre en tu correo: solo '
                            'sale si tú lo envías.']),
                 ('p', 'Lo descargado se guarda sin cifrar, para que puedas abrirlo con Excel. Para protegerlo, cifra el disco '
-                      'con BitLocker y, si usas una carpeta compartida, deja que la proteja SharePoint u OneDrive.')]),
+                      'con BitLocker y, si usas una carpeta compartida, deja que la proteja SharePoint u OneDrive.'),
+                ('p', 'Para que las pantallas vayan rápidas aunque haya cientos de miles de facturas, Control SII guarda '
+                      'además un **índice** (una copia para consultar) en la carpeta local de tu usuario. Tampoco sale de '
+                      'tu ordenador ni se comparte, y se puede borrar sin perder nada: se rehace solo a partir de lo '
+                      'descargado.')]),
         ]},
         {'grupo': 'Pantallas', 'temas': [
             _tema('inicio', 'Inicio', 'Qué tienes descargado de cada sociedad, de un vistazo', [
@@ -260,9 +265,12 @@ def guia(cfg):
                        ['Libros contables', '`%s`' % r['libros']],
                        ['Informes', '`%s`' % r['informes']],
                        ['Configuración', '`%s`' % r['config']],
-                       ['Festivos adicionales', '`%s`' % r['festivos']]),
+                       ['Festivos adicionales', '`%s`' % r['festivos']],
+                       ['Índice de las facturas', '`%s`' % r['indice']]),
                 ('p', 'En las descargas, cada sociedad tiene su carpeta con dos CSV (emitidas y recibidas) y un Excel con el '
-                      'análisis. En «00. CONSOLIDADO» están todas juntas.')], ir=['carpeta', 'accion']),
+                      'análisis. En «00. CONSOLIDADO» están todas juntas.'),
+                ('p', 'El índice es solo de este ordenador: si lo borras, se rehace la próxima vez que abras «Datos '
+                      'descargados», «Estadísticas» o el cruce intragrupo.')], ir=['carpeta', 'accion']),
             _tema('teclado', 'Teclado', 'Para hacerlo todo sin ratón', [
                 _tabla(['Tecla', 'Qué hace'],
                        ['[[Tab]] y [[Mayús]] + [[Tab]]', 'pasa al siguiente control o vuelve al anterior'],

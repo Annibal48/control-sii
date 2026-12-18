@@ -298,8 +298,8 @@ def test_la_descarga_contada_para_la_ventana():
     assert e['avance'] == round((1 + 1 / 9) / 2, 4) and e['titulo'] == 'Descargando 2 de 2 · Control SII'
     ev(tipo='fin_sociedad', nif='B00000002', estado='CON ERRORES', registros=1)
     assert vistos == sorted(vistos) and vistos[-1] == 1.0  # nunca hacia atrás
-    e = ev(tipo='consolidado')  # el Excel consolidado no se puede medir: la barra va y viene
-    assert e['avance'] is None and e['titulo'] == 'Creando el Excel consolidado · Control SII' and 'ahora' not in e
+    e = ev(tipo='consolidado')  # el consolidado (CSV y Excel) no se puede medir: la barra va y viene
+    assert e['avance'] is None and e['titulo'] == 'Creando el consolidado · Control SII' and 'ahora' not in e
     json.dumps(e)
 
 

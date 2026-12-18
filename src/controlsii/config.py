@@ -7,6 +7,8 @@ import time
 
 DIR_APP = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'ControlSII')
 DIR_TRABAJO = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'trabajo')
+# el índice de las facturas (indice.py): local y de cada usuario, nunca en OneDrive ni en una carpeta compartida
+DIR_INDICE = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'indice')
 
 # Subcarpetas de la carpeta de datos que elige el usuario
 SUB_DESCARGAS = '1. Descargas AEAT'
@@ -78,19 +80,21 @@ def tmp_junto(ruta):
     return os.path.join(d, '~$' + n + '.tmp')
 
 
-def reemplazar(tmp, ruta, intentos=6):
+def reemplazar(tmp, ruta, intentos=6, conservar=False):
     """Sustituye ruta por tmp de una vez. Windows la niega a veces un instante (el antivirus, el indexador o la
-    sincronización revisando el fichero): se reintenta. Si sigue abierto (en Excel), PermissionError."""
+    sincronización revisando el fichero): se reintenta. Si sigue abierto (en Excel), PermissionError; el temporal se
+    borra, salvo con conservar=True (para dejarlo con otro nombre)."""
     for intento in range(intentos):
         try:
             os.replace(tmp, ruta)
             return
         except PermissionError:
             if intento == intentos - 1:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
+                if not conservar:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
                 raise
             time.sleep(0.2 * (intento + 1))
 

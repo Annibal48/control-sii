@@ -41,6 +41,7 @@ import libros_erp as LE  # noqa: E402  (las facturas de los libros de IVA y su v
 from formatos_erp import FORMATOS  # noqa: E402
 
 C.DIR_APP = os.path.join(DEMO, 'app')  # perfiles y estado, tampoco los del ordenador
+C.DIR_INDICE = os.path.join(DEMO, 'indice')  # y el índice de las facturas, aparte del de este ordenador
 P.borrar = lambda: (True, 'nada')  # nunca el Programador de tareas de este ordenador
 P.crear = lambda prog: (True, '')
 E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inventado

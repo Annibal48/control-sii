@@ -29,41 +29,6 @@ QUE_HACER = {
 }
 
 
-def _f(v):
-    try:
-        return float(v) if v not in ('', None) else 0.0
-    except ValueError:
-        return 0.0
-
-
-def _factura(f, ix, lib):
-    """Lo que hace falta de una fila del consolidado."""
-    cuota = _f(f[ix['Cuota_Repercutida']]) if lib == 'E' else _f(f[ix['Cuota_Soportada']])
-    return {'titular': f[ix['NIF_Titular']].strip().upper(), 'otra': f[ix['Contraparte_ID']].strip().upper(),
-            'num': f[ix['Num_Factura']].strip(), 'norm': f[ix['Num_Factura_Norm']].strip(),
-            'fecha': X._fecha_iso(f[ix['Fecha_Expedicion']]),
-            'periodo': '%s/%s' % (f[ix['Ejercicio']].strip(), f[ix['Periodo']].strip()),
-            'base': _f(f[ix['Base_Total']]), 'cuota': cuota, 'total': _f(f[ix['Total_Factura']]),
-            'isp': lib == 'R' and f[ix['ISP']].strip() == 'S', 'tipo': f[ix['Tipo_Factura']].strip()}
-
-
-def _leer(dir_cons, lib, grupo):
-    """Facturas del libro (E o R) entre sociedades del grupo, sin las anuladas. Devuelve (facturas, nº anuladas)."""
-    _, ix, filas = X._leer(os.path.join(dir_cons, X.FICHEROS['emitidas' if lib == 'E' else 'recibidas'][0]))
-    out, anuladas = [], 0
-    for f in filas:
-        if not ix or len(f) < len(ix):
-            continue
-        tit, otra = f[ix['NIF_Titular']].strip().upper(), f[ix['Contraparte_ID']].strip().upper()
-        if tit not in grupo or otra not in grupo or tit == otra:
-            continue
-        if f[ix['Estado']].strip().lower().startswith('anulad'):
-            anuladas += 1
-            continue
-        out.append(_factura(f, ix, lib))
-    return out, anuladas
-
-
 def _igual(a, b):
     return abs(a - b) <= TOLERANCIA
 
@@ -211,8 +176,9 @@ def calcular(cfg, op, al_paso=None):
     ctl = X.control(dir_cons)
     if al_paso:
         al_paso('Leyendo las facturas entre sociedades del grupo…')
-    emitidas, an_e = _leer(dir_cons, 'E', grupo)
-    recibidas, an_r = _leer(dir_cons, 'R', grupo)
+    from controlsii import indice
+    leidas = indice.entre_sociedades(dir_cons, grupo)  # del índice local: solo las de entre sociedades del grupo
+    (emitidas, an_e), (recibidas, an_r) = leidas['E'], leidas['R']
     pares = [p for p in cruzar(emitidas, recibidas) if _en_rango(p, op['desde'], op['hasta'])]
     cuenta = Counter(p[0] for p in pares)
     avs = X.avisos({'nifs': None, 'libros': 'ambos', 'por': 'expedicion', 'desde': op['desde'], 'hasta': op['hasta']},

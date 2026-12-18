@@ -131,6 +131,36 @@ def test_desglose_solo_de_las_facturas_elegidas(tmp_path):
     assert ws.cell(7, 3).value == 'F-1' and ws.max_row == 8  # F-3 (abril) no; una línea y el total
 
 
+def test_si_el_excel_esta_abierto_se_guarda_con_la_hora(tmp_path, monkeypatch):
+    cfg = _datos(tmp_path)
+    destino = X.ruta_por_defecto(cfg, _op())
+    real = os.replace
+
+    def abierto(a, b):  # el Excel de ese nombre está abierto: Windows no deja sustituirlo
+        if os.path.normcase(b) == os.path.normcase(destino):
+            raise PermissionError('abierto en Excel')
+        return real(a, b)
+    monkeypatch.setattr(os, 'replace', abierto)
+    monkeypatch.setattr(C.time, 'sleep', lambda s: None)
+    ruta, _, _ = X.extraer(cfg, _op())  # el libro se escribe en flujo y solo se puede guardar una vez
+    assert ruta != destino and os.path.basename(ruta).startswith('Facturas SII 2026-01 a 2026-03 (periodo) ')
+    assert load_workbook(ruta).sheetnames == ['Procedencia', 'Resumen', 'Emitidas', 'Recibidas']
+    assert not [n for n in os.listdir(os.path.dirname(ruta)) if n.startswith('~$')]  # no queda el temporal
+
+
+def test_si_los_datos_cambian_mientras_se_hace_no_deja_excel(tmp_path, monkeypatch):
+    cfg = _datos(tmp_path)
+    vistas = []
+
+    def firma(ruta):  # las dos primeras miradas (antes de leer) y las de después no coinciden
+        vistas.append(ruta)
+        return len(vistas) > 2
+    monkeypatch.setattr(X, 'firma', firma)
+    with pytest.raises(ValueError, match='han cambiado'):
+        X.extraer(cfg, _op())
+    assert not os.listdir(cfg['rutas']['informes'])
+
+
 def test_sin_facturas_no_escribe_nada(tmp_path):
     cfg = _datos(tmp_path)
     ruta, res, _ = X.extraer(cfg, _op(desde=date(2020, 1, 1), hasta=date(2020, 1, 31)))
